@@ -143,16 +143,19 @@ def _ready(pid: str, now: bool) -> dict:
     if "youtube" in places and not post["out"]["youtube"]["title"].strip():
         raise ReelError("YouTube needs a title.")
     said = {k: planner.caption(data, post, k) for k in places}
-    title = post["out"]["youtube"]["title"].strip() if "youtube" in places else post["title"].strip()
-    fields = [("user", channel["profile"]), *(("platform[]", k) for k in places), ("title", title or "Video"), ("is_ai_generated", str(post.get("ai", True)).lower())]
+    title = post["out"]["youtube"]["title"].strip() if "youtube" in places else ""
+    fields = [("user", channel["profile"]), *(("platform[]", k) for k in places), ("is_ai_generated", str(post.get("ai", True)).lower())]
     if "youtube" in places:
-        fields += [("youtube_title", title), ("youtube_description", said["youtube"])]
-    fields += [(field, said[k]) for k, field in (("tiktok", "tiktok_title"), ("instagram", "instagram_description"), ("facebook", "facebook_description")) if k in places]
+        fields += [("title", title), ("youtube_title", title)]
+        said = {k: words or title for k, words in said.items()}          # where there are no words the service takes the title, so say so
+        if "facebook" in places:
+            fields.append(("facebook_title", title))
+    fields += [(field, said[k]) for k, field in (("youtube", "youtube_description"), ("tiktok", "tiktok_title"), ("instagram", "instagram_description"), ("facebook", "facebook_description")) if said.get(k)]
     if not now:
         fields.append(("scheduled_date", when(post).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
     stat = path.stat()
     print_ = hashlib.sha256(json.dumps([fields, str(path), stat.st_size, stat.st_mtime_ns]).encode()).hexdigest()
-    return {"post": post, "path": path, "fields": fields, "print": print_, "places": [{"id": k, "account": found["places"][k]["name"], "title": title if k == "youtube" else "", "text": said[k]} for k in places]}
+    return {"post": post, "path": path, "fields": fields, "print": print_, "places": [{"id": k, "account": found["places"][k]["name"], "title": title if k in ("youtube", "facebook") else "", "text": said[k]} for k in places]}
 
 
 def look(pid: str, now: bool = False) -> dict:
@@ -206,12 +209,12 @@ def _send(pid: str, r: dict, auto: dict) -> None:
             raise ReelError(f"The posting service said no: {_said(json.dumps(d)) or 'no reason given'}")
         auto.update(state="waiting", job=str(d.get("job_id") or ""), note="It waits for your approval on upload-post.com." if d.get("pending_approval") else "")
     except NotSure as exc:
-        auto.update(state="unsure", note=f"{exc} The studio is finding out whether it arrived.")
+        auto.update(state="unsure", at=time.time(), note=f"{exc} The studio is finding out whether it arrived.")
     except ReelError as exc:
         auto.update(state="failed", note=str(exc))
     except Exception as exc:          # nobody waits for this thread, so nothing may be lost
         log.exception("Handing over broke")
-        auto.update(state="unsure", note=f"{type(exc).__name__}. The studio is finding out whether it arrived.")
+        auto.update(state="unsure", at=time.time(), note=f"{type(exc).__name__}. The studio is finding out whether it arrived.")
     planner.mark(pid, auto=auto)
 
 
@@ -237,37 +240,49 @@ def back(pid: str) -> dict:
 
 
 def let_go(pid: str) -> dict:
-    """The person looked and says how it stands. Only the calendar forgets it; the service is not asked."""
+    """The person looked and it is not there. The service is asked once more, because a video that waits for its hour cannot be seen anywhere yet."""
+    post = next((p for p in planner.load()["posts"] if p["id"] == pid), None)
+    if ((post or {}).get("auto") or {}).get("state") != "unsure":
+        raise ReelError("Its state has changed. Look at it again.")
+    found = _find(post, post["auto"])
+    if found is None:
+        raise ReelError("The posting service does not answer, so it may still have it. Try again in a few minutes.")
+    if found:
+        raise ReelError("The posting service does have it. It goes out as planned; you can take it back.")
     planner.mark(pid, auto={})
     return planner.load()
 
 
 # ---- how it went ----
-def _find(post: dict, auto: dict) -> None:
-    """After a broken connection: does the service have it?"""
+def _find(post: dict, auto: dict) -> bool | None:
+    """After a broken connection: does the service have it? None when it does not say."""
     mine = f"{post['id']}-{auto['run']}"
     for one in _ask("/uploadposts/schedule?limit=500").get("scheduled_posts") or []:
         if one.get("external_id") == mine:
             planner.mark(post["id"], auto={**auto, "state": "waiting", "job": str(one.get("job_id", "")), "note": ""})
-            return
+            return True
     try:
         d = _ask(f"/uploadposts/status?request_id={auto['run']}")
         if d.get("status") and d["status"] != "not_found":
             planner.mark(post["id"], auto={**auto, "state": "waiting", "note": ""})
-            return
+            return True
     except NotSure:
-        return
+        return None
     except ReelError as exc:
         if getattr(exc, "status", 0) != 404:
-            return
-    if time.time() - auto["at"] > 1200:          # long enough for a slow upload to show up
+            return None
+    if not auto["now"] and when(post).timestamp() < time.time():          # its hour is over: it may be online and gone from the list
+        planner.mark(post["id"], auto={**auto, "note": "Its hour is over and the posting service does not say what became of it. Look at the platforms."})
+    elif time.time() - auto["at"] > 1200:          # long enough for a slow upload to show up
         planner.mark(post["id"], auto={**auto, "state": "failed", "note": "It did not arrive. Look at the platforms before you hand it over again."})
+    return False
 
 
 def check_one(post: dict) -> None:
     auto = post["auto"]
     if auto["state"] == "unsure":
-        return _find(post, auto)
+        _find(post, auto)
+        return
     by = f"job_id={urllib.parse.quote(auto['job'], safe='')}" if auto.get("job") else f"request_id={auto['run']}"
     due = auto["at"] if auto["now"] else when(post).timestamp()
     try:
@@ -341,7 +356,7 @@ def remind() -> None:
 def begin() -> None:
     for post in planner.load()["posts"]:          # the studio was closed in the middle of sending
         if (post.get("auto") or {}).get("state") == "sending":
-            planner.mark(post["id"], auto={**post["auto"], "state": "unsure", "note": "The studio was closed while it was sending. It is finding out whether it arrived."})
+            planner.mark(post["id"], auto={**post["auto"], "state": "unsure", "at": time.time(), "note": "The studio was closed while it was sending. It is finding out whether it arrived."})
 
     def rounds() -> None:
         while True:

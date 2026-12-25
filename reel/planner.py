@@ -105,7 +105,7 @@ def bring(pid: str, incoming: Path, name: str) -> dict:
         _still_ours(post)
         incoming.replace(target)
         _aside(post)
-        post.update(file=target.name, reel="", title=post["title"] or words(Path(name).stem, 140), stage="ready" if post["stage"] in ("idea", "making") else post["stage"])
+        post.update(file=target.name, reel="", sent={}, title=post["title"] or words(Path(name).stem, 140), stage="ready" if post["stage"] in ("idea", "making") else post["stage"])
         return {**_save(data), "id": pid}
 
 
@@ -132,6 +132,7 @@ def mark(pid: str, **change) -> dict | None:
             return None
         for where, more in (change.pop("out", None) or {}).items():
             post["out"][where].update(more)
+            post["sent"] = {**(post.get("sent") or {}), where: more.get("url", "")}
         post.update(change)
         used = [o for o in post["out"].values() if o["use"]]
         if used and all(o["done"] for o in used):
@@ -143,7 +144,7 @@ def mark(pid: str, **change) -> dict | None:
 def as_calendar() -> str:
     """Everything that is still to be posted, as a file every calendar app can open. It rings when it is time."""
     def clean(text: str) -> str:
-        return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+        return text.replace("\r", "\n").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
     def lines():
         yield from ("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Local Video Maker//EN")
@@ -236,6 +237,10 @@ def set_post(raw: dict) -> dict:
         if "date" in raw:
             if raw["date"] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?", str(raw["date"])):
                 raise ReelError("That date is not complete.")
+            try:
+                datetime.fromisoformat(raw["date"] or "2026-01-01")
+            except ValueError:
+                raise ReelError("There is no such day.") from None
             new["date"] = raw["date"] or ""
         if "ai" in raw:
             new["ai"] = raw["ai"] is not False
@@ -258,6 +263,10 @@ def set_post(raw: dict) -> dict:
                 new["stage"] = "posted"
             elif new["stage"] == "posted" and "stage" not in raw:
                 new["stage"] = "ready"
+        if old and (old.get("reel"), old.get("file")) != (new.get("reel"), new.get("file")):          # another video: that one is not online yet
+            new["sent"] = {}
+        for where, url in (new.get("sent") or {}).items():          # the service said it is online; a window that was open all the time does not know that
+            new["out"][where] = {**new["out"][where], "done": True, "url": new["out"][where]["url"] or url}
         if old and any(_kept(old).get(k) != v for k, v in _kept(new).items()):
             _still_ours(old)
             if (old.get("auto") or {}).get("state") not in (None, "", *OUT_THERE):          # changed after it went wrong: a clean start

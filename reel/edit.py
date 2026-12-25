@@ -680,12 +680,15 @@ def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t
     listing = work / "list.txt"
     listing.write_text("".join(f"file '{c['number']:03d}.mp4'\n" for c in clips), encoding="utf-8")
     target = next_file(name, "cut", "draft" if draft else "reel", ".mp4")
+    making = target.with_name("_" + target.name)          # it only counts as finished when it is
     say("Putting it together")
     made = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-",
                            "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.2:LRA=9", "-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "256k",
-                           "-movflags", "+faststart", "-map_metadata", "-1", "-shortest", str(target)], input=sound.astype(np.float32).tobytes(), capture_output=True)
+                           "-movflags", "+faststart", "-map_metadata", "-1", "-shortest", str(making)], input=sound.astype(np.float32).tobytes(), capture_output=True)
     if made.returncode:
+        making.unlink(missing_ok=True)
         raise ReelError("The reel could not be put together: " + made.stderr.decode("utf-8", "replace")[-300:])
+    making.replace(target)
     for c in clips:
         (work / f"{c['number']:03d}.mp4").unlink(missing_ok=True)
     return target

@@ -513,7 +513,7 @@ class Tools(unittest.TestCase):
             p = d["posts"][0]
             d = planner.set_post({"id": p["id"], "stage": "ready", "out": {k: {"use": k == "tiktok", "done": k == "tiktok", "views": "1,200"} for k in planner.PLACES}})
             self.assertEqual((d["posts"][0]["stage"], d["posts"][0]["out"]["tiktok"]["views"]), ("posted", 1200))
-            for bad in ({"date": "soon"}, {"stage": "x"}, {"reel": "../x"}, {"out": {"tiktok": {"url": "javascript:alert(1)"}}}):
+            for bad in ({"date": "soon"}, {"date": "2026-11-31T18:00"}, {"stage": "x"}, {"reel": "../x"}, {"out": {"tiktok": {"url": "javascript:alert(1)"}}}):
                 with self.assertRaises(ReelError):
                     planner.set_post({"id": p["id"], **bad})
             with self.assertRaises(ReelError):
@@ -924,6 +924,18 @@ class Posting(unittest.TestCase):
         self.fake.waiting.clear()
         post.check()
         self.state("unsure")          # too early to say
+        self.assertEqual(post.let_go(self.id)["posts"][0]["auto"], {})          # the person looked, and the service agrees
+        self.hand()
+        self.state("unsure")
+        with self.assertRaisesRegex(ReelError, "does have it"):          # it waits for its hour, so nobody can see it on the platforms
+            post.let_go(self.id)
+        self.assertEqual(self.state("waiting")["job"], "job2")
+        with self.assertRaises(ReelError):
+            post.let_go(self.id)
+        post.back(self.id)
+        self.hand()
+        self.state("unsure")
+        self.fake.waiting.clear()
         planner.mark(self.id, auto={**self.one()["auto"], "at": time.time() - 3000})
         post.check()
         self.state("failed")
@@ -939,12 +951,37 @@ class Posting(unittest.TestCase):
         post.check()
         p = self.one()
         self.assertEqual((p["auto"]["state"], p["auto"]["wrong"], p["out"]["youtube"]["done"], p["out"]["youtube"]["url"], p["out"]["tiktok"]["done"], p["stage"]), ("failed", {"tiktok": "Too long"}, True, "https://youtu.be/x", False, "ready"))
+        old = {k: {"use": k in ("youtube", "tiktok"), "title": "A title", "text": f"Words for {k} é", "done": False, "url": ""} for k in planner.PLACES}
+        planner.set_post({"id": self.id, "stage": "ready", "notes": "typed in a window that was open all the time", "out": old})
+        self.assertEqual((self.one()["out"]["youtube"]["done"], self.one()["out"]["youtube"]["url"]), (True, "https://youtu.be/x"))
         self.assertEqual([x["id"] for x in post.look(self.id, True)["places"]], ["tiktok"])          # only what is missing goes again
         self.hand(now=True)
         self.fake.status[self.state("waiting")["run"]] = {"status": "completed", "results": [{"platform": "tiktok", "success": True, "post_url": "javascript:alert(1)"}]}
         post.check()
         self.assertEqual((self.one()["stage"], self.one()["auto"]["state"], self.one()["out"]["tiktok"]["url"]), ("posted", "posted", ""))
         self.assertEqual(len(self.told), 2)
+
+    def test_its_hour_passed_while_nobody_knew(self):
+        self.fake.lose = True
+        self.hand()
+        self.state("unsure")
+        self.fake.waiting.clear()
+        planner.mark(self.id, date="2026-01-01T10:00", auto={**self.one()["auto"], "at": 1})
+        post.check()
+        self.assertIn("Look at the platforms", self.state("unsure")["note"])          # never called "not arrived": it may be online
+
+    def test_everything_that_is_sent_was_shown(self):
+        planner.set_post({"id": self.id, "title": "SECRET working name", "out": {k: {"use": k in ("tiktok", "instagram")} for k in planner.PLACES}})
+        self.fake.places["instagram"] = {"handle": "@mine"}
+        planner.set_channel({"id": self.channel, "name": "Mine", "profile": "me"})
+        self.assertEqual({p["text"] for p in post.look(self.id)["places"]}, {""})
+        self.hand()
+        self.state("waiting")
+        self.assertNotIn("SECRET", str({k: v for k, v in self.fake.sent[0].items() if k != "video"}))
+        post.back(self.id)
+        self.fake.places["facebook"] = {"display_name": "Mine"}
+        planner.set_post({"id": self.id, "out": {k: {"use": k in ("youtube", "tiktok", "facebook"), "title": "Shown"} for k in planner.PLACES}})
+        self.assertEqual([(p["title"], p["text"]) for p in post.look(self.id)["places"]], [("Shown", "Shown"), ("", "Shown"), ("Shown", "Shown")])
 
     def test_what_is_missing_is_said_in_plain_words(self):
         for change, says in (({"date": "2026-01-01T10:00"}, "over or too close"), ({"date": ""}, "day and a time"), ({"date": self.soon, "out": {"instagram": {"use": True}, **{k: {"use": False} for k in ("youtube", "tiktok", "facebook")}}}, "Instagram is not connected"),
@@ -1012,6 +1049,8 @@ class Posting(unittest.TestCase):
         text = planner.as_calendar()
         self.assertTrue(all(len(line.encode()) <= 75 for line in text.split("\r\n")))
         whole = text.replace("\r\n ", "")
+        planner.set_post({"id": self.id, "title": "x\rATTACH:http://evil.example"})
+        self.assertFalse(any(line.startswith("ATTACH") for line in __import__("re").split(r"[\r\n]+", planner.as_calendar())))
         self.assertEqual((whole.count("BEGIN:VEVENT"), whole.count("BEGIN:VALARM")), (1, 1))
         self.assertIn("Hello\\, world\\; a \\\\ and ü", whole)
 
