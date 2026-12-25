@@ -2,7 +2,7 @@
 
 **Your AI writes it, films it, cuts it and watches it back. On your own computer.**
 
-Local Video Maker gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, nothing sent to a video website. And if you want a paid model or a rented graphics card for a shot, both are built in: you see the price first.
+Local Video Maker gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, and nothing leaves your computer unless you ask for it. A posting plan for all your channels is in it too. And if you want a paid model or a rented graphics card for a shot, both are built in: you see the price first.
 
 It also comes with the part that took us longest: [AGENTS.md](AGENTS.md) and the [guide](guide/), the lessons from every reel that failed before the good ones. Your AI reads them first.
 
