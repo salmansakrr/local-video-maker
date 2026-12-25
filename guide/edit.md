@@ -69,9 +69,9 @@ All of this can be done on the page by hand, and written in `reel.json` by you. 
 
 - **A clip**: `{"shot": "3", "in": 0.4, "out": 3.1}`. More for it: `"speed"` 0.25 to 4, `"flip": true`, `"zoom": [1, 1.1]`, `"center": [0.5, 0.4]`, `"look"` with `"look_power"` 0 to 1, `"volume"`, `"mute": true`, `"fade_in"` and `"fade_out"` in seconds.
 - **Light and colour** of one clip: `"warmth"`, `"tint"`, `"shadows"`, `"highlights"` from -1 to 1, `"corners"` 0 to 1 for darker corners, `"sharp"` 0 to 1.
-- **Movement** in a clip: `"keys": [[0, 1, 0.5, 0.42, 0], [1.2, 1.6, 0.4, 0.3, 0]]`: seconds from the start of the clip, how close, where it looks (across, down), how much it is turned in degrees. The studio moves softly between them. With keys, `zoom` is not used. `"turn": 4` alone just tilts it.
+- **Movement** in a clip: `"keys": [[0, 1, 0.5, 0.42, 0], [1.2, 1.6, 0.4, 0.3, 0]]`: seconds of the filmed take (as in `in` and `out`), how close, where it looks (across, down), how much it is turned in degrees. The studio moves softly between them. With keys, `zoom` is not used. `"turn": 4` alone just tilts it.
 - **An effect**: `"effect"` is `shake`, `split`, `vhs`, `dream`, `old` or `blur`, `"effect_power"` 0 to 1. For the one second that deserves it, not for the film.
-- **A wide video in a tall film**: `"fit": "whole"` shows all of it with a soft copy behind. Leave it out to fill the picture.
+- **A wide video in a tall film**: `"fit": "whole"` shows all of it with a soft copy behind. Leave it out to fill the picture. `reel follow NAME` writes `keys` that keep whoever talks in the picture.
 - **A copy of a shot**: `reel steady NAME shot` takes out the shaking of a hand, `reel back NAME shot` runs it backwards, `reel cutout NAME shot` takes out a green or blue background so it can lie on top. Each makes a new shot, `shot_steady` and so on. Use that name in the clip.
 - **The way in** to a clip: `"enter"` is `dissolve`, `black`, `white`, `push`, `up`, `wipe`, `iris` or `zoom`, `"enter_long"` its seconds. Leave it out for a clean cut, which is right most of the time.
 - **A still as a clip**: `{"picture": "house", "seconds": 3, "zoom": [1, 1.1]}`.

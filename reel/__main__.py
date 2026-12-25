@@ -13,6 +13,11 @@
   reel add NAME picture|shot|music id FILE      use something you already have
   reel still NAME shot id [--at SECONDS]        keep one still of a take as picture id (the last one, to go on from there)
   reel back|steady|cutout NAME shot  a copy of a shot: backwards, without the shaking, or without its green background
+  reel follow NAME [clip numbers]    keeps whoever talks in the picture: for a wide video in a tall film
+  reel shorts FILE                   a long video: listens to it, then shows every sentence and the moments the studio would cut out
+  reel shorts | shorts ID            the long videos | one of them, with its sentences
+  reel shorts ID choose FILE.json    your own choice instead: [{"from": 12, "to": 19, "title": "...", "why": "..."}], numbers of sentences
+  reel shorts ID make [moments]      makes them into finished shorts, each a reel of its own   [--shape tall|square|wide] [--caption light|box|one|plain] [--headline]
   reel beats NAME tune               the seconds on which a tune beats, to cut on
   ... --with here | --with MODEL     make, draw, film, music: on this computer, or with a paid model of the person's list    --pay CODE  after they said yes to the price; the code comes with it
   reel plan                          what goes out when, and the free times
@@ -102,7 +107,7 @@ def main(argv: list[str]) -> int:
         elif "=" in a:
             flags[a.partition("=")[0]] = a.partition("=")[2]
         else:          # --shape wide  and  --at 2.5  take the next word
-            flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit", "--with", "--pay") and rest else True
+            flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit", "--with", "--pay", "--caption") and rest else True
     if "--help" in flags:
         print(__doc__)
         return 0
@@ -161,6 +166,14 @@ def main(argv: list[str]) -> int:
         return show([brief(j) for j in ask("/api")["jobs"]])
     if cmd == "plan":
         return show(posting_plan(rest))
+    if cmd == "shorts":
+        return shorts(rest, flags)
+    if cmd == "follow":
+        if not rest:
+            raise ReelError("Say which film. See:  reel --help")
+        numbers = {int(n) for n in rest[1:] if n.isdigit()}
+        project.change(rest[0], lambda d: [c.update(follow=True) for n, c in enumerate(d["edit"]["clips"], 1) if c.get("shot") and (not numbers or n in numbers)])
+        rest = rest[:1]
     if cmd == "paid":
         return show(ask("/api/paid"))
     if cmd == "rent":
@@ -173,7 +186,7 @@ def main(argv: list[str]) -> int:
         return show(ask("/api/stop", {"reel": rest[0]}))
     if cmd in ("pause", "go"):
         return show(ask("/api/pause", {"on": cmd == "pause"}))
-    kinds = {"make": "all", "draw": "draw", "film": "film", "music": "music", "firstcut": "firstcut", "cut": "draft" if flags.get("--draft") else "cut", "watch": "watch", "take": "watchtake"}
+    kinds = {"make": "all", "draw": "draw", "film": "film", "music": "music", "firstcut": "firstcut", "cut": "draft" if flags.get("--draft") else "cut", "watch": "watch", "take": "watchtake", "follow": "follow"}
     if cmd in ("back", "steady", "cutout"):
         cmd, rest = "treat", [rest[0], f"{rest[1]}:{'cut' if cmd == 'cutout' else cmd}:"]
         kinds["treat"] = "treat"
@@ -188,6 +201,54 @@ def main(argv: list[str]) -> int:
     if flags.get("--later"):
         return show([brief(j) for j in asked])
     return done(wait({j["id"] for j in asked}))
+
+
+def shorts(words: list[str], flags: dict) -> int:
+    """Long videos and the shorts cut out of them."""
+    from . import long
+    if not words:
+        return show(ask("/api")["longs"])
+    if not long.ID.fullmatch(words[0]):
+        path = project.local(words[0]).resolve()
+        if not path.is_file():
+            raise ReelError(f"There is no file {path}, and no long video with that id. See:  reel shorts")
+        id_ = ask("/api/long", {"path": str(path)})["id"]
+        if flags.get("--later"):
+            return show({"id": id_, "page": f"{config.URL}/#/long/{id_}"})
+        heard = wait(reel="long:" + id_)
+        if any(j["state"] != "done" for j in heard):
+            return done(heard)
+        words = [id_]
+    id_, at = words[0], f"/api/long/{words[0]}"
+    if words[1:2] == ["choose"] and len(words) > 2:
+        try:
+            wish = json.loads(project.local(words[2]).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ReelError(f"That file could not be read: {exc}") from exc
+        return show(brief_long(ask(at, {"moments": wish, "instead": True}), False))
+    if words[1:2] == ["make"]:
+        how = {k: v for k, v in (("shape", flags.get("--shape")), ("caption", flags.get("--caption")), ("headline", True if "--headline" in flags else None)) if v}
+        d = ask(at)
+        wanted = words[2:] or [m["id"] for m in d["moments"] if not m["reel"]]
+        if unknown := set(wanted) - {m["id"] for m in d["moments"]}:
+            raise ReelError(f"No such moment: {', '.join(sorted(unknown))}.")
+        ask(at, {**how, "make": wanted})
+        if flags.get("--later"):
+            return show({"asked": wanted})
+        wait(reel="long:" + id_)
+        made = {m["id"]: m["reel"] for m in ask(at)["moments"] if m["id"] in wanted}
+        for reel in filter(None, made.values()):
+            wait(reel=reel)
+        show([{"moment": k, "reel": v, "file": str(project.tries(v, "cut", "reel")[-1]) if v and project.tries(v, "cut", "reel") else ""} for k, v in made.items()])
+        return 0 if all(v and project.tries(v, "cut", "reel") for v in made.values()) else 1
+    return show(brief_long(ask(at), True))
+
+
+def brief_long(d: dict, whole: bool) -> dict:
+    said = {n: [a, b, text] for n, a, b, text in d["sentences"]}
+    out = {"id": d["id"], "title": d["title"], "seconds": d["seconds"], "page": f"{config.URL}/#/long/{d['id']}", "ready": d["ready"], "chosen_by": d["by"],
+           "moments": [{**m, "seconds": round(said[m["to"]][1] - said[m["from"]][0], 1), "says": " ".join(said[n][2] for n in range(m["from"], m["to"] + 1))[:400]} for m in d["moments"]]}
+    return out | ({"sentences": [f"{n} [{int(a)}] {text}" for n, (a, _, text) in said.items()]} if whole else {})
 
 
 def posting_plan(words: list[str]) -> dict:

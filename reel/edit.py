@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
@@ -26,7 +26,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import computer, effects, hear, letters, looks, motion
+from . import computer, effects, follow, hear, letters, looks, motion
 from .effects import SR
 from .motion import ENTER, ENTRANCES, Reader, between, ease, enter
 from .project import SHAPES, ReelError, change, chosen, folder, inside, load, next_file
@@ -48,7 +48,12 @@ def first_cut(name: str, say: Callable[[str], None] = lambda t: None) -> dict:
         say(f"Listening to {shot.get('title') or 'shot ' + key}")
         length = seconds_of(path)
         if shot.get("own"):
-            clips += own_clips(key, path, length)
+            mine = own_clips(key, path, length)
+            if follow_them(path, mine, SHAPES[data["shape"]]):
+                say(f"Finding who talks in {shot.get('title') or 'shot ' + key}")
+                follow.clips(path, mine, SHAPES[data["shape"]])
+                lift_captions(path, mine, SHAPES[data["shape"]])
+            clips += mine
             continue
         clip = {"shot": key, "in": .15, "out": round(min(length - .1, 2.6), 2), "zoom": [1.0, 1.05], "center": [.5, .42], "captions": []}
         line = str(shot.get("say", "")).strip()
@@ -73,9 +78,9 @@ def first_cut(name: str, say: Callable[[str], None] = lambda t: None) -> dict:
     return {"clips": len(clips), "notes": notes}
 
 
-def own_clips(key: str, path: Path, length: float) -> list[dict]:
-    """Something the person filmed: every stretch of talking becomes a clip, the silence between them is left out."""
-    parts = hear.phrases(hear.words(path))
+def own_clips(key: str, path: Path, length: float, heard: list[dict] | None = None) -> list[dict]:
+    """Something the person filmed: every stretch of talking becomes a clip, the silence between them is left out. `heard` when the words are known already."""
+    parts = hear.phrases(hear.words(path) if heard is None else heard)
     if not parts:
         return [{"shot": key, "in": 0, "out": round(min(length, 6), 2), "captions": [], "look": "none"}]
     out, place = [], None
@@ -89,6 +94,62 @@ def own_clips(key: str, path: Path, length: float) -> list[dict]:
     return out
 
 
+def follow_them(path: Path, clips: list[dict], shape: tuple[int, int]) -> bool:
+    """A video that is wider than the film loses its sides, so somebody has to choose what stays."""
+    cap = cv2.VideoCapture(str(path))
+    w, h = cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    cap.release()
+    return bool(h) and w / h > shape[0] / shape[1] * 1.15
+
+
+def follow_wanted(name: str, say: Callable[[str], None] = lambda t: None, stopped: Callable[[], bool] = lambda: False) -> dict:
+    """Every clip that asked for it (`"follow": true`) gets its frame moved to whoever talks."""
+    data = load(name)
+    asked = [c for c in data["edit"]["clips"] if c.get("follow") and c.get("shot")]
+    found, shape = 0, SHAPES[data["shape"]]
+    for shot, take in dict.fromkeys((c["shot"], c.get("take")) for c in asked):
+        path = chosen(name, "takes", shot, take or data["shots"].get(shot, {}).get("take"))
+        if path is None:
+            continue
+        say(f"Finding who talks in {data['shots'][shot].get('title') or 'shot ' + shot}")
+        mine = [c for c in asked if (c["shot"], c.get("take")) == (shot, take)]
+        length = seconds_of(path)
+        for c in mine:
+            c["in"], c["out"] = float(c.get("in") or 0), min(length, float(c.get("out") or length))
+        found += follow.clips(path, mine, shape, stopped)
+        if stopped():
+            raise ReelError("Stopped.")
+        lift_captions(path, [c for c in mine if c.get("captions")], shape)
+    new = {(c["shot"], c.get("take"), round(c["in"], 2), round(c["out"], 2)): c for c in asked}
+
+    def write(d: dict) -> None:
+        for c in d["edit"]["clips"]:
+            if not c.pop("follow", None):
+                continue
+            n = next((v for k, v in new.items() if k[:2] == (c.get("shot"), c.get("take")) and abs(k[2] - float(c.get("in") or 0)) < .02 and (not c.get("out") or abs(k[3] - float(c["out"])) < .02)), None)
+            if n:          # the clip may have been changed in the meantime in every other way
+                for k in ("keys", "zoom", "center", "fit", "caption_y"):
+                    c.pop(k, None) if k != "caption_y" else None
+                    if k in n:
+                        c[k] = n[k]
+    change(name, write)
+    return {"clips": len(asked), "faces": found}
+
+
+def lift_captions(path: Path, clips: list[dict], shape: tuple[int, int]) -> None:
+    """Captions under the chin of whoever is shown, now that the frame is somewhere else."""
+    for c in clips:
+        if c.get("fit") == "whole":
+            c["caption_y"] = .76
+            continue
+        try:
+            f = next(shot_frames({**c, "file": str(path), "in": (c["in"] + c["out"]) / 2, "frames": 1, "rate": FPS}, shape[0] // 3, shape[1] // 3))
+        except StopIteration:
+            continue
+        chins = [b + .05 for _, _, _, b in faces(f)]
+        c["caption_y"] = round(min(.80, max([.70, *[y for y in chins if y < .80]])), 3)
+
+
 def seconds_of(path: Path) -> float:
     cap = cv2.VideoCapture(str(path))
     n, rate = cap.get(cv2.CAP_PROP_FRAME_COUNT), cap.get(cv2.CAP_PROP_FPS) or FPS
@@ -98,19 +159,10 @@ def seconds_of(path: Path) -> float:
     return n / rate
 
 
-_faces = None
-
-
 def faces(frame: np.ndarray) -> list[tuple[float, float, float, float]]:
-    """Faces as parts of the picture: left, top, right, bottom."""
-    global _faces
-    if _faces is None:
-        _faces = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    """Faces as parts of the picture: left, top, right, bottom. Small ones far behind do not count."""
     h, w = frame.shape[:2]
-    k = 480 / max(h, w)
-    grey = cv2.equalizeHist(cv2.cvtColor(cv2.resize(frame, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY))
-    gh, gw = grey.shape
-    return [(x / gw, y / gh, (x + a) / gw, (y + b) / gh) for x, y, a, b in _faces.detectMultiScale(grey, 1.1, 7, minSize=(gw // 9, gw // 9))]
+    return [(f["x"] - f["w"] / 2, f["y"] - f["h"] / 2, f["x"] + f["w"] / 2, f["y"] + f["h"] / 2) for f in follow.find(frame) if f["w"] * w > .09 * min(h, w)]
 
 
 def caption_place(path: Path, when: float) -> float:
@@ -224,6 +276,7 @@ def shot_frames(c: dict, W: int, H: int):
     if not isinstance(zoom, (list, tuple)):
         zoom = [zoom, zoom]
     middle = c.get("center") or (.5, .45)
+    rests = not c.get("shake") and (all(k[1:] == c["keys"][0][1:] for k in c["keys"]) if c.get("keys") else zoom[0] == zoom[1])
     for i in range(c["frames"]):
         q = i / rate
         k, now = i / max(1, c["frames"] - 1), c["in"] + q * speed
@@ -243,6 +296,11 @@ def shot_frames(c: dict, W: int, H: int):
             if cw > w / z:
                 cw, ch = w / z, w / z * H / W
             x, y = np.clip(cx * w - cw / 2, 0, w - cw), np.clip(cy * h - ch / 2, 0, h - ch)
+            if rests and not turn:
+                o = box(f, x, y, W / cw, H / ch, W, H)
+                o = finish(o, unit, tune, float(c.get("sharp", 0)))
+                yield motion.effect(special, o, q, power, unit) if special else o
+                continue
             jolt = sum(16 * unit * np.exp(-(now - s) / .05) * np.cos((now - s) * 90) for s in c.get("shake", []) if now >= s)
             m = np.float32([[W / cw, 0, -x * W / cw], [0, H / ch, -y * H / ch + jolt], [0, 0, 1]])
             if turn:
@@ -252,6 +310,17 @@ def shot_frames(c: dict, W: int, H: int):
         yield motion.effect(special, o, q, power, unit) if special else o
     if video:
         video.close()
+
+
+def box(f: np.ndarray, x: float, y: float, sx: float, sy: float, W: int, H: int) -> np.ndarray:
+    """A part of a picture, filling the frame. For a frame that rests: the same as warpAffine to half a pixel, in a tenth of the time."""
+    h, w = f.shape[:2]
+    a, b = max(0, int(x) - 3), max(0, int(y) - 3)
+    g = f[b:min(h, int(y + H / sy) + 5), a:min(w, int(x + W / sx) + 5)]
+    big = cv2.resize(g, (max(W, round(g.shape[1] * sx)), max(H, round(g.shape[0] * sy))), interpolation=cv2.INTER_CUBIC if sx > 1 else cv2.INTER_AREA)
+    u = min(max(0, round((x - a + .5) * sx - .5)), big.shape[1] - W)
+    v = min(max(0, round((y - b + .5) * sy - .5)), big.shape[0] - H)
+    return big[v:v + H, u:u + W]
 
 
 def finish(o: np.ndarray, unit: float, tune, sharp: float = 0) -> np.ndarray:
@@ -489,7 +558,7 @@ def piece(job: tuple) -> int:
     """Makes one clip. Runs in its own process, so several are made side by side."""
     c, W, H, here, out, style, draft, top, small = job
     cv2.setNumThreads(1)
-    unit, here = min(W, H) / 1080, Path(here)
+    unit, here, leave = min(W, H) / 1080, Path(here), Path(out).with_name("_stop")
     pipe = subprocess.Popen([hear.FFMPEG, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(c["rate"]), "-i", "-", "-c:v", "libx264",
                              "-preset", "ultrafast" if draft else "fast", "-crf", "24" if draft else "21" if small else "15", "-pix_fmt", "yuv420p", "-threads", "2", out], stdin=subprocess.PIPE)
     grain = _noise((H, W), c["number"])
@@ -503,6 +572,8 @@ def piece(job: tuple) -> int:
     cy = float(c.get("caption_y") or style.get("y", .73)) * H
     try:
         for i, f in enumerate(card_frames(c, W, H, here) if "card" in c else shot_frames(c, W, H)):
+            if i % 12 == 0 and leave.exists():
+                return 0
             q = i / rate
             if "card" not in c:
                 f = cv2.add(f, grain[int(q * 24) % 6], dtype=cv2.CV_8U)
@@ -646,7 +717,10 @@ def quietly() -> None:
     try:
         if os.name == "nt":
             import ctypes
-            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
+            windows = ctypes.WinDLL("kernel32")
+            windows.GetCurrentProcess.restype = ctypes.c_void_p          # without this the handle is cut in half and nothing happens
+            windows.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            windows.SetPriorityClass(windows.GetCurrentProcess(), 0x4000)
         else:
             os.nice(8)
     except (OSError, AttributeError):
@@ -669,14 +743,25 @@ def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t
     sound = mix(name, data, clips, total)
     jobs = [(c, W, H, str(here), str(work / f"{c['number']:03d}.mp4"), data["edit"].get("caption", {}), draft, top, small) for c in clips]
     done = 0
-    say(f"Making {len(clips)} clips")
+    say(f"Making {len(clips)} clips" if len(clips) != 1 else "Making the clip")
+    leave = work / "_stop"          # tells the helpers to leave in the middle of a long clip
+    leave.unlink(missing_ok=True)
     with ProcessPoolExecutor(helpers(W * H), initializer=quietly) as pool:
-        for _ in pool.map(piece, sorted(jobs, key=lambda j: -j[0]["frames"])):
-            done += 1
-            say(f"Clip {done} of {len(clips)}")
-            if stopped():
-                pool.shutdown(cancel_futures=True)
-                raise ReelError("Stopped.")
+        todo = {pool.submit(piece, j) for j in sorted(jobs, key=lambda j: -j[0]["frames"])}
+        try:
+            while todo:
+                ready, todo = wait(todo, timeout=.5, return_when=FIRST_COMPLETED)
+                for r in ready:
+                    r.result()
+                    done += 1
+                    say(f"Clip {done} of {len(clips)}")
+                if stopped():
+                    raise ReelError("Stopped.")
+        except BaseException:
+            leave.touch()
+            pool.shutdown(cancel_futures=True)
+            leave.unlink(missing_ok=True)
+            raise
     listing = work / "list.txt"
     listing.write_text("".join(f"file '{c['number']:03d}.mp4'\n" for c in clips), encoding="utf-8")
     target = next_file(name, "cut", "draft" if draft else "reel", ".mp4")

@@ -133,8 +133,8 @@ def still(name: str, shot: str, second: float | None, key: str, take: int | None
     return target
 
 
-def alike(source: Path, target: Path, kind: str) -> int:
-    """Any video, picture or sound, made into the one form everything after this counts on. Gives back the pictures a second."""
+def alike(source: Path, target: Path, kind: str, part_of: tuple[float, float] | None = None) -> int:
+    """`part_of` takes only a piece: where it begins and how long it is. Any video, picture or sound, made into the one form everything after this counts on. Gives back the pictures a second."""
     from . import hear
     part = target.with_name("_" + target.name)
     about = subprocess.run([hear.FFMPEG, "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", str(source)], capture_output=True, text=True, errors="replace").stderr
@@ -145,7 +145,7 @@ def alike(source: Path, target: Path, kind: str) -> int:
     silent = []
     if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
         silent = [] if "Audio:" in about else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
+    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", *(["-ss", f"{part_of[0]:.3f}", "-t", f"{part_of[1]:.3f}"] if part_of else []), "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
     if done.returncode or not part.exists():
         part.unlink(missing_ok=True)
         raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])

@@ -1,6 +1,6 @@
 # What others made
 
-Only the fonts are in this repository. Everything else is downloaded from its makers when you install, and used under their terms. Checked in December 2026. Read the originals before you rely on this in business.
+Only the fonts and the small file that finds faces are in this repository. Everything else is downloaded from its makers when you install, and used under their terms. Checked in December 2026. Read the originals before you rely on this in business.
 
 | What | Used for | Licence |
 |---|---|---|
@@ -15,6 +15,7 @@ Only the fonts are in this repository. Everything else is downloaded from its ma
 | [LTX-2.5 small files](https://huggingface.co/joeygambino/LTX-2.5-Quantized), made by joeygambino | filming on small cards | as LTX-2.5 |
 | [ACE-Step 1.5](https://huggingface.co/ACE-Step/Ace-Step1.5) | music | MIT |
 | [Whisper](https://github.com/openai/whisper), through [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | listening | MIT |
+| [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet), Shiqi Yu and others | finds faces, in `reel/faces` | MIT |
 | [ComfyUI](https://github.com/comfyanonymous/ComfyUI) | runs the models, as a separate program | GPL-3.0 |
 | [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) | opens the smaller model files | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org), through imageio-ffmpeg | video files | LGPL or GPL, depending on the build |

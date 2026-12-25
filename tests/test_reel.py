@@ -18,7 +18,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import config, director, edit, effects, engine, get, hear, jobs, keys, letters, looks, make, models, motion, paid, planner, post, project, recipes, rent, server, share          # noqa: E402
+from reel import config, director, edit, effects, engine, follow, get, hear, jobs, keys, letters, long, looks, make, models, motion, paid, planner, post, project, recipes, rent, server, share          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -568,6 +568,35 @@ class Doors(unittest.IsolatedAsyncioTestCase):
         name = project.create("from a phone")
         for how, path in (("get", "/api/post"), ("post", "/api/post"), ("get", "/api/settings"), ("put", "/api/settings"), ("get", "/api/share"), ("get", "/api/computer"), ("post", "/api/downloads"), ("post", "/api/close"), ("post", "/api/luts"), ("delete", f"/api/reels/{name}"), ("post", f"/api/reels/{name}/talk"), ("get", f"/api/reels/{name}/talk"), ("post", f"/api/reels/{name}/show"), ("get", "/api/claude")):
             self.assertEqual((await getattr(self.client, how)(path, headers=h)).status, 403, path)
+
+    async def test_long_videos_from_near_and_far(self):
+        h, near = {"X-Reel": "1"}, {"X-Reel": "1", "X-Test-Near": "1"}
+        secret = Path(tempfile.mkdtemp()) / "private.mp4"
+        secret.write_bytes(b"x")
+        with unittest.mock.patch.object(long, "PLACE", Path(tempfile.mkdtemp()) / "long"), unittest.mock.patch.object(server.line, "all", []), unittest.mock.patch.object(server.line, "_save"):
+            self.assertEqual((await self.client.get("/api/long/00000000/file", headers=h)).status, 401)
+            await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers=h)
+            r = await self.client.post("/api/long", json={"path": str(secret)}, headers=h)          # a phone may not name files of this computer
+            self.assertEqual(r.status, 400)
+            self.assertIn("computer itself", (await r.json())["error"])
+            r = await self.client.post("/api/long?file=../../x.exe", data=b"MZ", headers={**h, "Content-Type": "application/octet-stream"})
+            self.assertEqual(r.status, 400)
+            self.assertEqual(list(long.PLACE.glob("*")), [])          # nothing is left behind
+            for bad in ("00000000", "..%2f..%2fx", "zzzzzzzz"):
+                self.assertIn((await self.client.get(f"/api/long/{bad}", headers=near)).status, (400, 404))
+            id_ = "1234abcd"
+            (long.PLACE / id_).mkdir()
+            said = [[w, i, i + .8] for i, w in enumerate("One two three four five. Six seven eight nine ten. The end is here now.".split())]
+            long._save({"id": id_, "title": "T", "seconds": 60, "w": 640, "h": 360, "fps": 30, "source": str(secret), "added": 1, "heard": 60, "words": said, "loud": [], "moments": [], "by": "", "cost": 0, "shape": "tall", "caption": "light", "headline": False})
+            url = f"/api/long/{id_}"
+            self.assertEqual((await self.client.post(url, json={"claude": "normal"}, headers=h)).status, 400)
+            self.assertEqual((await self.client.post(url, json={"claude": "normal"}, headers={**near, "X-Reel-Who": "claude"})).status, 400)          # it reads the words itself
+            self.assertEqual((await self.client.delete(url, headers=h)).status, 403)
+            d = await (await self.client.post(url, json={"moments": [{"from": 1, "to": 2, "title": "<b>Hi</b>"}], "shape": ["x"], "caption": {"a": 1}, "headline": True}, headers=near)).json()
+            self.assertEqual((d["shape"], d["caption"], d["headline"], len(d["moments"])), ("tall", "light", True, 1))
+            m = d["moments"][0]["id"]
+            await self.client.post(url, json={"make": [m, m, "nope", {"a": 1}]}, headers=near)
+            self.assertEqual([j["item"] for j in server.line.all if j["kind"] == "short"], [m])
 
     async def test_switching_off_shuts_out_who_is_already_in(self):
         h = {"X-Reel": "1"}
@@ -1193,6 +1222,252 @@ class Rented(unittest.TestCase):
         done = run([whole, ("vae", at + "/b.safetensors", len(bad), "0" * 64)])
         self.assertEqual(done.returncode, 1)
         self.assertFalse((box / "ComfyUI/models/vae/b.safetensors").exists())
+
+
+def _manners() -> int:
+    """How much way this process gives: Windows class, or niceness elsewhere."""
+    edit.quietly()
+    if os.name != "nt":
+        return os.nice(0)
+    import ctypes
+    windows = ctypes.WinDLL("kernel32")
+    windows.GetCurrentProcess.restype, windows.GetPriorityClass.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+    return windows.GetPriorityClass(windows.GetCurrentProcess())
+
+
+class Frames(unittest.TestCase):
+    def test_the_helpers_give_way(self):
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(1) as pool:
+            got = pool.submit(_manners).result()
+        self.assertTrue(got == 0x4000 if os.name == "nt" else got >= 8, got)
+
+    def test_the_quick_way_gives_the_same_picture(self):
+        rng = np.random.default_rng(3)
+        f = cv2.GaussianBlur(rng.integers(0, 255, (608, 1080, 3), np.uint8), (0, 0), 3)
+        f = cv2.normalize(f, None, 0, 255, cv2.NORM_MINMAX)
+        for z, x, y, W, H in ((1.157, 300.37, 40.61, 1080, 1920), (1, 0, 0, 1080, 1920), (1, 738, 0, 1080, 1920), (2.5, 838.9, 364.8, 1080, 1920), (1, 0, 0, 1920, 1080)):
+            ch = 608 / z
+            cw = min(ch * W / H, 1080 / z)
+            ch = cw * H / W
+            x, y = min(x, 1080 - cw), min(y, 608 - ch)
+            want = cv2.warpAffine(f, np.float32([[W / cw, 0, -x * W / cw], [0, H / ch, -y * H / ch]]), (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+            got = edit.box(f, x, y, W / cw, H / ch, W, H)
+            self.assertEqual(got.shape, want.shape)
+            self.assertLess(np.abs(got[20:-20, 20:-20].astype(int) - want[20:-20, 20:-20]).mean(), 3, (z, x, y))
+
+
+class LongVideos(unittest.TestCase):
+    """Shorts from a long video, and the frame that follows whoever talks."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Two people side by side in a wide picture. Drawn faces, so nobody real is in the tests; the finder of faces is replaced by where they are."""
+        cls.box = Path(tempfile.mkdtemp())
+        cls.video = cls.box / "My talk_1.mp4"
+        import subprocess
+
+        import imageio_ffmpeg
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=70", "-f", "lavfi", "-i", "sine=frequency=200:duration=70", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(cls.video)], check=True)
+
+    def setUp(self):
+        place = unittest.mock.patch.object(long, "PLACE", Path(tempfile.mkdtemp()) / "long")
+        place.start()
+        self.addCleanup(place.stop)
+
+    @staticmethod
+    def seen(turns, seconds=10, gap=.5):
+        """`turns` says who talks in each stretch: 0 left, 1 right, -1 nobody."""
+        out = []
+        for i in range(len(turns) * seconds * follow.LOOKS):
+            now = turns[i // (seconds * follow.LOOKS)]
+            out.append({"t": i / follow.LOOKS, "cut": False, "faces": [{"x": .25 + k * gap, "y": .4, "w": .06, "h": .14, "mouth_moves": .09 if now == k else .03, "head_moves": .04} for k in (0, 1)]})
+        return out
+
+    def test_the_one_who_talks_is_shown(self):
+        s = self.seen([0, 1, -1, 0])
+        them = follow.people(s)
+        self.assertEqual(len(them), 2)
+        shown = follow.who(s, them)
+        left = next(k for k, p in enumerate(them) if p["x"] < .5)
+        at = lambda t: shown[int(t * follow.LOOKS)] == left          # noqa: E731
+        self.assertEqual([at(5), at(14), at(25), at(36)], [True, False, False, True])          # when nobody talks, nothing jumps
+
+    def test_the_frame_rests_and_jumps(self):
+        s = self.seen([0, 1])
+        them = follow.people(s)
+        keys = follow.path_of(s, follow.who(s, them), them, .316, 1080)
+        self.assertEqual(len(keys), 3)          # begins on the left, stays until the change, is on the right a moment later
+        self.assertAlmostEqual(keys[0][2], .25, places=2)
+        self.assertAlmostEqual(keys[2][2], .75, places=2)
+        self.assertLess(keys[2][0] - keys[1][0], .05)
+        self.assertEqual([k[0] for k in keys], sorted(k[0] for k in keys))
+        part = follow.between(keys, 1, 5)
+        self.assertEqual(len(part), 1)          # nothing moves in this clip, so one key is enough
+
+    def test_two_who_sit_close_are_shown_together(self):
+        s = self.seen([0, 1], gap=.1)
+        them = follow.people(s)
+        keys = follow.path_of(s, follow.who(s, them), them, .316, 1080)
+        self.assertEqual(len(keys), 1)
+        self.assertAlmostEqual(keys[0][2], .30, places=2)
+
+    def test_without_a_face_the_whole_picture_is_shown(self):
+        clips = [{"shot": "a", "in": 0, "out": 3, "zoom": [1.1, 1.1]}]
+        self.assertEqual(follow.clips(self.video, clips, (1080, 1920)), 0)
+        self.assertEqual((clips[0]["fit"], "zoom" in clips[0]), ("whole", False))
+
+    def test_only_clips_that_asked_are_changed(self):
+        name = project.create("follow me")
+        take(name, "a", 3)
+
+        def plan(d):
+            d["shots"] = {"a": {"own": True, "words": "x"}}
+            d["edit"]["clips"] = [{"shot": "a", "in": 0, "out": 1, "follow": True, "volume": .5}, {"shot": "a", "in": 1, "out": 2}]
+        project.change(name, plan)
+
+        def move(path, clips, shape, stopped):
+            clips[0]["keys"] = [[0, 1.2, .3, .4, 0]]
+            return 1
+        with unittest.mock.patch.object(follow, "clips", move):
+            self.assertEqual(edit.follow_wanted(name), {"clips": 1, "faces": 1})
+        a, b = project.load(name)["edit"]["clips"]
+        self.assertEqual((a["keys"][0][1], a["volume"], "follow" in a, "keys" in b), (1.2, .5, False, False))
+
+    TEXT = ("Welcome back to the show everybody. So we had a good week. Why did nobody tell me the biggest mistake cost me 9000 dollars? I signed it without reading. "
+            "My brother laughed for an hour. Never sign on a Friday. And then we went home. It was fine.")
+
+    def heard(self):
+        words, t = [], 1.0
+        for w in self.TEXT.split():
+            words.append([w, round(t, 2), round(t + .8, 2)])
+            t += .9
+        return words
+
+    def ready(self):
+        d = long.add(self.video, self.video.name)
+        return long.change(d["id"], lambda d: d.update(words=self.heard(), heard=d["seconds"], loud=[100] * 140))
+
+    def test_what_can_come_in(self):
+        d = long.add(self.video, self.video.name)
+        self.assertEqual((d["title"], d["w"], d["h"], round(d["seconds"])), ("My talk 1", 640, 360, 70))
+        self.assertTrue(self.video.exists())          # it stays where it was
+        for bad in ("x.txt", "short.mp4"):
+            path = self.box / bad
+            path.write_bytes(b"nothing")
+            with self.assertRaises(ReelError):
+                long.add(path, bad)
+        for bad in ("../x", "zz", "0" * 8):
+            with self.assertRaises(ReelError):
+                long.load(bad)
+        long.remove(d["id"])
+        self.assertTrue(self.video.exists())
+        self.assertEqual(long.names(), [])
+
+    def test_the_best_moment_opens_on_the_question(self):
+        d = self.ready()
+        s = long.sentences(d)
+        self.assertEqual(len(s), 8)
+        best = long.best(d, "short", 1)[0]
+        self.assertTrue(s[best["from"] - 1]["text"].startswith("Why did nobody"))
+        self.assertIn("question", best["why"])
+        everything = long.best(d, "short", 9)
+        spans = sorted((m["from"], m["to"]) for m in everything)
+        self.assertTrue(all(a[1] < b[0] for a, b in zip(spans, spans[1:])))
+
+    def test_choices_from_outside_are_checked(self):
+        d = self.ready()
+        got = long.checked(d, [{"from": 3, "to": 5, "title": "A" * 200, "why": 5}, {"from": 5, "to": 3}, {"from": 0, "to": 2}, {"from": 1, "to": 99}, {"to": 1}, "x", None])
+        self.assertEqual([(m["from"], m["to"]) for m in got], [(3, 5)])
+        self.assertLess(len(got[0]["title"]), 62)
+        self.assertEqual(long.checked(d, "no"), [])
+
+    def test_a_long_video_is_heard_in_parts_and_goes_on_after_a_stop(self):
+        from types import SimpleNamespace as N
+        d, asked = long.add(self.video, self.video.name), []
+
+        class Ear:
+            def transcribe(self, x, **how):
+                asked.append(round(len(x) / 16000))
+                return iter([N(end=2, words=[N(word=" Hello", start=.5, end=1), N(word=" there.", start=1, end=1.5)])]), None
+        with unittest.mock.patch.object(long, "PART", 30), unittest.mock.patch.object(hear, "_model", lambda: Ear()), unittest.mock.patch.object(hear, "here", lambda: True):
+            with self.assertRaises(ReelError):
+                long.listen(d["id"], stopped=lambda: len(asked) > 1)
+            half = long.load(d["id"])
+            self.assertTrue(8 < half["heard"] < 31)
+            long.listen(d["id"])
+        whole = long.load(d["id"])
+        self.assertEqual(whole["heard"], whole["seconds"])
+        starts = [w[1] for w in whole["words"]]
+        self.assertEqual(starts, sorted(starts))
+        self.assertLessEqual(max(asked), 30)
+
+    def test_a_moment_becomes_a_reel(self):
+        d = self.ready()
+        d = long.change(d["id"], lambda d: d.update(moments=long._with_ids([{"from": 3, "to": 6, "title": "The 9000 dollar mistake", "why": ""}], d), headline=True))
+        name = long.make(d["id"], d["moments"][0]["id"])
+        plan = project.load(name)
+        self.assertEqual((name, plan["title"]), ("the-9000-dollar-mistake", "The 9000 dollar mistake"))
+        self.assertEqual(plan["edit"]["clips"][0]["captions"][0][0].split()[0], "Why")
+        self.assertIn("9000", plan["edit"]["layers"][0]["text"])
+        self.assertAlmostEqual(edit.seconds_of(project.tries(name, "takes", "talk")[0]), 26, delta=3)
+        self.assertFalse(project.problems(name, plan))
+        self.assertEqual(long.view(d["id"])["moments"][0]["reel"], name)
+        self.assertGreater(edit.render(name, draft=True).stat().st_size, 10000)
+
+    def test_a_cut_stops_in_the_middle_of_a_long_clip(self):
+        name = project.create("long clip")
+        project.next_file(name, "takes", "a", ".mp4").write_bytes(self.video.read_bytes())
+
+        def plan(d):
+            d["shots"], d["edit"]["clips"] = {"a": {"own": True, "words": "x"}}, [{"shot": "a", "in": 0, "out": 65}]
+        project.change(name, plan)
+        begin = []
+
+        def stopped():
+            begin.append(time.time())
+            return begin[-1] - begin[0] > 3
+        with self.assertRaises(ReelError):
+            edit.render(name, stopped=stopped)
+        self.assertLess(time.time() - begin[-1], 6)
+        self.assertEqual(project.tries(name, "cut", "reel"), [])
+
+    def test_a_long_stretch_is_divided_between_sentences(self):
+        said = [["one", 0, 9], ["two", 9.2, 20], ["three", 20.4, 29]]
+        got = long.divided([{"shot": "talk", "in": 0, "out": 30, "captions": said}], [9.1, 20.2, 28])
+        self.assertEqual([(c["in"], c["out"], c["captions"][0][0], "zoom" in c) for c in got], [(0, 9.1, "one", False), (9.1, 20.2, "two", True), (20.2, 30, "three", False)])
+        self.assertEqual(len(long.divided([{"shot": "talk", "in": 0, "out": 30}], [])), 1)
+
+    def test_claude_only_gets_the_words(self):
+        d, seen = self.ready(), {}
+
+        class Process:
+            def __init__(self, command, **how):
+                seen.update(command=command, env=how["env"])
+
+            def communicate(self, text=None, timeout=None):
+                seen["text"] = text
+                return json.dumps({"type": "result", "total_cost_usd": .02, "structured_output": {"moments": [{"from": 3, "to": 5, "title": "Read it first", "why": "A story"}, {"from": 7, "to": 900, "title": "x", "why": "x"}]}}), ""
+        with unittest.mock.patch.object(long.subprocess, "Popen", Process), unittest.mock.patch.object(director, "who", lambda *a: {"here": True, "ready": True, "pays": "plan"}), unittest.mock.patch.object(director, "program", lambda: "claude"):
+            got = long.ask_claude(d["id"])
+        self.assertEqual([(m["title"], m["from"], m["to"]) for m in got["moments"]], [("Read it first", 3, 5)])
+        self.assertEqual((got["by"], got["cost"]), ("claude", .02))
+        self.assertEqual(seen["command"][seen["command"].index("--tools") + 1], "")
+        self.assertIn("3 [", seen["text"])
+        self.assertNotIn("FAL_KEY", seen["env"])
+
+
+class Page(unittest.TestCase):
+    def test_no_name_is_given_twice(self):
+        """The scripts of the page share one room: a name made twice stops the whole second file."""
+        import re
+        web, names = Path(edit.__file__).parent / "web", {}
+        for script in re.findall(r"/web/(\w+\.js)", (web / "index.html").read_text(encoding="utf-8")):
+            for line in (web / script).read_text(encoding="utf-8").splitlines():
+                found = re.match(r"(?:async )?function\*? (\w+)|(?:const|let) (\w+)", line)
+                if found:
+                    names.setdefault(found[1] or found[2], []).append(script)
+        self.assertEqual({k: v for k, v in names.items() if len(v) > 1}, {})
 
 
 if __name__ == "__main__":

@@ -62,6 +62,8 @@ reel cut title --draft      a quick look          reel cut title      the real o
 reel watch title            sheets, words, loudness, black or frozen parts, captions over faces
 reel steady title 3         a copy without the shaking; back runs it backwards, cutout takes out a green background
 reel beats title tune       the seconds of the beat, to cut on
+reel follow title           a wide video in a tall film: keeps whoever talks in the picture
+reel shorts FILE            a podcast or talk: every sentence, then the shorts you choose from it
 reel paid                   paid models: which are set up, and what was spent this month
 reel jobs | wait | stop title | pause | go
 ```
@@ -100,6 +102,8 @@ The plan is one file. [guide/plan.md](guide/plan.md) has every field. A whole on
 **In a terminal**, the person talks to you there. Start work, use `reel wait`, go on.
 
 **Inside the studio page**, they typed into the box beside their film. You see their words, and sometimes a note with a still: "stopped the video at 3.4 seconds". Open that still first; the answer is in it. Start long work with `--later` and end your turn; the studio wakes you when it is ready. The person may be cutting by hand at the same time, so read `reel.json` again right before you change it, change only what you must, and never put back something they took out.
+
+**A long video that should become shorts** is another job: read [guide/shorts.md](guide/shorts.md), not the steps above.
 
 Files the person brings in are shots marked `"own": true`. Do not write words for them or film them again.
 

@@ -61,6 +61,8 @@ const cutToBeat = guard(async o => {
     const said = isShot(c) ? Math.max(c.in, ...(c.captions || []).map(k => (k[3]?.at(-1) ?? k[1]) + .25)) : 0, least = Math.max(.35, isShot(c) ? (said - c.in) / v : 0), most = isShot(c) ? (mostOf(c) - c.in) / v : 20, spot = beats.filter(t => t - a >= least && t - a <= most).sort((x, y) => Math.abs(x - end) - Math.abs(y - end))[0];
     if (spot !== undefined && Math.abs(spot - end) < 1.2) { if (isShot(c)) c.out = round(c.in + (spot - a) * v, 3); else c.seconds = round(spot - a, 3); if (Math.abs(spot - end) > .02) moved++; } } a += lengthOf(c); }); });
   done(); toast(moved ? `${moved} cuts now land on the beat. Undo brings the old ones back.` : 'Every cut it can move is on the beat already.'); });
+/* the studio looks for the face and writes the movement; it is ordinary keys, so everything can be changed by hand afterwards */
+const followFace = guard(async list => { list.forEach(c => { c.follow = true; }); history_.mark(true); await write(); await work('follow'); toast('Looking for who talks. It takes about half as long as the clip.'); });
 /* takes the silent parts out of clips; what is left are jump cuts */
 const noSilence = guard(async (list, close) => {
   let cuts = 0, saved_ = 0; for (const c0 of [...list]) { if (!isShot(c0)) continue; const loud = await pulseOf(fileOf(c0), 'voice'); if (!loud.length) continue; const inside = loud.filter(([a, b]) => b > c0.in && a < c0.out); if (!inside.length) continue;
@@ -74,6 +76,7 @@ function toolShelf() {
   const E = R.plan.edit, voiced = E.clips.filter(isShot), tune = E.music.find(o => !o.voice), c = E.clips[at];
   const one = (title, text, ...buttons) => el('div', { class: 'tool_' }, el('b', {}, title), el('p', { class: 'soft' }, text), el('div', { class: 'row' }, buttons)), none = !voiced.length;
   return [head2('Quick tools'),
+    one('Follow the face', 'Keeps whoever is talking in the picture. For a wide video in a tall film, or somebody who walks about.', btn('This clip', () => followFace([c]), '', { disabled: !isShot(c) }), btn('Every clip', () => followFace(R.plan.edit.clips.filter(isShot)), '', { disabled: !R.plan.edit.clips.some(isShot) })),
     one('Cut out the silence', 'Finds the pauses between the words and takes them out.', btn('This clip', () => noSilence([c]), '', { disabled: !isShot(c) }), btn('Every clip', () => noSilence(voiced), '', { disabled: none })),
     one('Jump cuts', 'The same, and every other piece comes closer, so the cuts look meant.', btn('This clip', () => noSilence([c], true), '', { disabled: !isShot(c) }), btn('Every clip', () => noSilence(voiced, true), '', { disabled: none })),
     one('Cut to the beat', tune ? `Moves the cuts to the beat of “${R.plan.music[tune.use]?.title || tune.use}”. No word is cut off.` : 'Put music in the film first.', btn('Do it', () => cutToBeat(tune), '', { disabled: !tune })),

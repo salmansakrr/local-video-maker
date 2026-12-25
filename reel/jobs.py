@@ -8,16 +8,17 @@ import time
 import traceback
 import uuid
 
-from . import config, edit, engine, make, paid, project, watch
+from . import config, edit, engine, long, make, paid, project, watch
 from .project import ReelError
 
 log = logging.getLogger("reel.jobs")
-CARD, KINDS, TRIES = ("draw", "film", "music"), ("draw", "film", "music", "firstcut", "cut", "draft", "watch", "watchtake", "treat"), 3
+CARD, KINDS, TRIES = ("draw", "film", "music"), ("draw", "film", "music", "firstcut", "cut", "draft", "watch", "watchtake", "treat", "follow", "read", "choose", "short"), 3
 TEMPORARY = ("frozen", "lost this job", "stopped answering")
 SAVED = config.HOME / "queue.json"
+LONG = "long:"          # work on a long video belongs to no film yet; its name begins with this
 AT_ONCE = 4          # paid shots side by side
 TIMES = config.HOME / "times.json"
-GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15, "treat": 15, "draw_paid": 40, "film_paid": 30, "music_paid": 60}          # seconds; film is per second of film
+GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15, "treat": 15, "follow": 20, "choose": 60, "short": 40, "draw_paid": 40, "film_paid": 30, "music_paid": 60}          # seconds; film is per second of film
 
 
 def size(reel: str, kind: str, item: str) -> int:
@@ -39,6 +40,8 @@ def times() -> dict:
 
 def expect(reel: str, kind: str, item: str) -> int:
     """How long this will probably take, from how long the last ones took on this computer."""
+    if kind == "read":          # depends on the length of the video, not on the last one
+        return long.expect(reel.removeprefix(LONG), kind)
     n, known = size(reel, kind, item), times()
     same = known.get(f"{kind}:{n}")
     if same:
@@ -157,12 +160,12 @@ class Jobs:
             with self.wake:
                 self._save()
                 self.wake.notify_all()
-                if job["state"] == "done":
+                if job["state"] == "done" and job["kind"] != "read":
                     known, key = times(), f"{label(job)}:{size(job['reel'], label(job), job['item'])}"
                     known[key] = [*known.get(key, []), job["took"]][-9:]
                     TIMES.write_text(json.dumps(known), encoding="utf-8")
             try:          # whatever goes wrong here, the line must go on
-                if self.after:
+                if self.after and not job["reel"].startswith(LONG):
                     self.after(job["reel"], list(self.all))
             except Exception:
                 log.error("%s", traceback.format_exc())
@@ -180,6 +183,17 @@ class Jobs:
             return path.name
         if kind == "treat":
             return make.treat(name, item)
+        if kind == "follow":
+            return edit.follow_wanted(name, **how)
+        if kind == "read":
+            return len(long.listen(name.removeprefix(LONG), **how)["moments"])
+        if kind == "choose":
+            job["note"] = "Claude is reading it"
+            return len(long.ask_claude(name.removeprefix(LONG), item or "normal", how["stopped"])["moments"])
+        if kind == "short":
+            made = long.make(name.removeprefix(LONG), item, **how)
+            self.add(made, "cut", away=bool(job.get("away")))          # straight on to the finished video
+            return made
         job["note"] = "Watching it"
         return watch.take(name, item) if kind == "watchtake" else watch.reel(name)
 
@@ -192,6 +206,13 @@ def now(line: Jobs) -> dict | None:
     if job is None and not waiting:
         return None
     of = job or waiting[0]
+    if of["reel"].startswith(LONG):
+        try:
+            title = long.load(of["reel"].removeprefix(LONG))["title"]
+        except ReelError:
+            title = "A long video"
+        out = {"reel": of["reel"], "title": title, "made": 0, "total": 0, "item": "", "name": "", "still": "", "working": bool(job), "paused": line.paused, "waiting": len(waiting), "later": sum(expect(j["reel"], label(j), j["item"]) for j in waiting)}
+        return out | ({"kind": job["kind"], "gone": round(time.time() - job["began"], 1), "expect": job.get("expect", 60), "tries": job["tries"], "with": "", "note": job["note"]} if job else {})
     out = {"reel": of["reel"], "working": bool(job), "paused": line.paused, "waiting": len(waiting), "later": sum(expect(j["reel"], label(j), j["item"]) for j in waiting)}
     try:
         data = project.load(of["reel"])

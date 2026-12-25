@@ -33,6 +33,8 @@ Or type it on the page itself: `reel open` asks one question, "What should your 
 
 **Only want to edit your own videos?** Drop them on the page. It cuts the silences, writes the captions and lets you cut the film by its words. That part needs no graphics card and no AI account.
 
+**Have a podcast, a webinar or a long talk?** Choose "Shorts from a long video". It listens to all of it, finds the moments worth cutting out, and makes them into finished tall shorts: silences out, captions in, the face of whoever is talking in the picture. As many as you like, no watermark, no graphics card, no account.
+
 ## Start by hand, or with another AI
 
 You need [Python 3.10 or newer](https://www.python.org/downloads/) and, for filming, [Git](https://git-scm.com/downloads).
@@ -72,6 +74,7 @@ Both cost money, which you pay to them and not to us. How it works and what it c
 - **One plan per film.** `reel.json` holds the story, pictures, shots and edit. You and your AI change the same file.
 - **Same face in every shot.** Pictures are drawn from a master picture of each person.
 - **A first cut in seconds.** It listens to every shot, trims the silence and writes captions in your spelling, at the moment each word is said.
+- **Shorts from a long video.** Every sentence is written down, every moment can be moved by a sentence, and Claude can choose them if you like. See [guide/shorts.md](guide/shorts.md).
 - **Point at a mistake.** Stop the video anywhere, press "Something is wrong here", say it in your own words. Claude gets that exact picture and fixes that exact moment.
 - **Your voice.** Record it on the page while the film plays. The music goes down by itself while you talk.
 - **Cut by words.** Everything said is on the page. Mark the words you do not want and press Delete: picture and voice go with them.
@@ -88,7 +91,7 @@ You can cut a whole video here without ever asking an AI. Everything plays at on
 |---|---|
 | **Cutting** | split, trim, slip, copy, choose many, swap a clip and keep its timing, snap, marks, undo, earlier versions |
 | **Quick tools** | cut out the silence, jump cuts, cut to the beat, freeze a picture, a slow moment, 0.25 to 4 times speed, backwards |
-| **Picture** | zoom and turn with keys, steady a shaky shot, split screen, picture in picture, circle, green screen, cover a face or a number plate |
+| **Picture** | zoom and turn with keys, follow the face of whoever talks, steady a shaky shot, split screen, picture in picture, circle, green screen, cover a face or a number plate |
 | **Colour** | twelve filters, light, contrast, warmth, tint, shadows, highlights, darker corners, sharpness, your own `.cube` LUTs |
 | **Effects and crossings** | shake, colour split, tape, dream, old film, blur; dissolve, push, wipe, circle, zoom and more |
 | **Captions** | written from the voice, word by word, ready-made looks, six kinds of letters, any colour, colour emoji, Latin, Greek, Cyrillic, Arabic and Hebrew; `.srt` in and out |
@@ -107,7 +110,7 @@ A calendar for all your channels, with a month, a week, a board and your results
 
 ## What it cannot do
 
-Paid models and rented cards were tested against a pretend fal and a pretend machine, and the prices and settings against the real fal. We have not yet paid for a real one; tell us how yours went. Posting by itself was tested against a pretend service, not yet with a real account. It does not follow a moving face by itself, or open Premiere and CapCut projects. It does not count your views by itself. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
+Paid models and rented cards were tested against a pretend fal and a pretend machine, and the prices and settings against the real fal. We have not yet paid for a real one; tell us how yours went. Posting by itself was tested against a pretend service, not yet with a real account. It does not open Premiere and CapCut projects. When it follows a face, it goes by the moving mouth: right all the time in long answers on the interview we measured, but in about one moment of three the wrong person when two people take turns of three seconds. Without Claude it chooses moments by wording and voice, so it can miss the funniest one. It does not count your views by itself. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
 
 ## Fair use
 

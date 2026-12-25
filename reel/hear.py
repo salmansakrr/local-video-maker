@@ -32,12 +32,29 @@ def _listener(name: str):
     return WhisperModel(c["whisper"], device="cpu", compute_type="int8", download_root=str(Path(c["models_dir"]) / "whisper"))
 
 
+def here() -> bool:
+    """Is the part that listens on this computer already? The first time, it downloads itself."""
+    c = config.load()
+    return Path(c["whisper"]).is_dir() or any((Path(c["models_dir"]) / "whisper").glob(f"models--*faster-whisper-{c['whisper']}/snapshots/*/model.bin"))
+
+
 def words(path: Path) -> list[dict]:
     """Every word heard, with its start and end in seconds."""
     if len(sound(path, 16000)) < 1600:
         return []
     parts, _ = _model().transcribe(str(path), word_timestamps=True, condition_on_previous_text=False)
-    return [{"word": w.word.strip(), "from": round(w.start, 2), "to": round(w.end, 2)} for p in parts for w in p.words]
+    return joined([{"word": w.word.strip(), "from": round(w.start, 2), "to": round(w.end, 2)} for p in parts for w in p.words])
+
+
+def joined(said: list[dict]) -> list[dict]:
+    """"two" and "-sided" are heard as two words and written as one."""
+    out: list[dict] = []
+    for w in said:
+        if out and re.match(r"-\w", w["word"]):
+            out[-1] = {**out[-1], "word": out[-1]["word"] + w["word"], "to": w["to"]}
+        else:
+            out.append(w)
+    return out
 
 
 def voiced(path: Path) -> list[tuple[float, float]]:

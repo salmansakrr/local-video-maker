@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, computer, config, director, edit, engine, get, jobs, keys, letters, looks, make, models, paid, planner, post, project, rent, share
+from . import __version__, computer, config, director, edit, engine, get, jobs, keys, letters, long, looks, make, models, paid, planner, post, project, rent, share
 from .effects import SOUNDS, SR, VOICES
 from .project import ReelError
 
@@ -83,7 +83,7 @@ async def state(request):
                         "done": bool(project.tries(n, "cut", "reel")), "changed": (project.folder(n) / "reel.json").stat().st_mtime, "claude": director.public(n)["state"] == "thinking"})
         except ReelError as exc:
             out.append({"name": n, "title": n, "error": str(exc), "shots": 0, "filmed": 0, "done": False})
-    return web.json_response({"version": __version__, "home": str(config.HOME), "projects": str(config.PROJECTS), "reels": out, "paused": line.paused,
+    return web.json_response({"version": __version__, "home": str(config.HOME), "projects": str(config.PROJECTS), "reels": out, "longs": long.names(), "paused": line.paused,
                               "owner": share.ours(request), "asks": asks if share.ours(request) else {}, "jobs": line.all[-60:], "now": jobs.now(line), "getting": get.line.brief(), "sounds": list(SOUNDS), "voices": list(VOICES)})
 
 
@@ -181,6 +181,8 @@ async def work(request):
         todo = jobs.everything_missing(name)
     elif kind in ("draw", "film", "music"):
         todo = [(kind, i) for i in (items or make.missing(name, {"draw": "pictures", "film": "shots", "music": "music"}[kind]))]
+    elif kind in ("read", "choose", "short"):
+        raise ReelError("That is done on the page of the long video.")
     elif kind in ("watchtake", "treat"):
         todo = [(kind, i) for i in items]
     else:
@@ -574,6 +576,82 @@ async def bring(request):
         incoming.unlink(missing_ok=True)
 
 
+async def longs(request):
+    """A long video, new on the shelf: sent from the page, or a file that stays where it is on this computer."""
+    import asyncio
+    import uuid
+    if request.content_type == "application/json":
+        if not share.ours(request):
+            raise ReelError("This can only be done on the computer itself.")
+        path = project.local(str((await request.json()).get("path", "")))
+        if not path.is_file():
+            raise ReelError("There is no such file.")
+        d = await asyncio.to_thread(long.add, path, path.name)
+    else:
+        title = Path(request.query.get("file", "")).name
+        long.PLACE.mkdir(parents=True, exist_ok=True)
+        incoming = long.PLACE / f"_in_{uuid.uuid4().hex}{Path(title).suffix.lower()[:6]}"
+        try:
+            with incoming.open("wb") as out:
+                async for block in request.content.iter_chunked(1 << 20):
+                    await asyncio.to_thread(out.write, block)
+            d = await asyncio.to_thread(long.add, incoming, title, True)
+        finally:
+            incoming.unlink(missing_ok=True)
+    line.add(jobs.LONG + d["id"], "read", away=not share.ours(request))
+    return web.json_response({"id": d["id"]})
+
+
+async def long_one(request):
+    """One long video: what was said and which moments are good; changing that; making shorts of them."""
+    import asyncio
+    id_ = request.match_info["id"]
+    if request.method == "DELETE":
+        if any(j["reel"] == jobs.LONG + id_ and j["state"] in ("working", "stopping") for j in line.all):
+            raise ReelError("Work on this video is still going on. Stop it first.")
+        line.stop(reel=jobs.LONG + id_)
+        await asyncio.to_thread(long.remove, id_)
+        return web.json_response({})
+    if request.method == "POST":
+        body, d = await request.json(), long.load(id_)
+        away, claude = not share.ours(request), request.headers.get("X-Reel-Who") == "claude"
+        if "moments" in body:          # chosen by hand, or by Claude or a script that read the words
+            new = long.checked(d, body["moments"])
+            if not new:
+                raise ReelError("None of these can be used. `from` and `to` are numbers of sentences; a short is 3 seconds to 3 minutes.")
+            long.change(id_, lambda d: d.update(moments=long._with_ids(new, d) if body.get("instead") else [*d["moments"], *long._with_ids(new, {"moments": []})]))
+        if isinstance(body.get("edit"), dict):          # other words at the beginning or the end, another title
+            e = body["edit"]
+            old = next((m for m in d["moments"] if m["id"] == e.get("id")), None)
+            fits = long.checked(d, [{**old, **{k: e[k] for k in ("from", "to", "title") if k in e}}]) if old else []
+            if not fits:
+                raise ReelError("A short is 3 seconds to 3 minutes.")
+            long.change(id_, lambda d: [m.update(fits[0]) for m in d["moments"] if m["id"] == old["id"]])
+        for key, allowed in (("shape", project.SHAPES), ("caption", letters.STYLES), ("headline", (True, False))):
+            if isinstance(body.get(key), (str, bool)) and body[key] in allowed:
+                long.change(id_, lambda d, key=key: d.update({key: body[key]}))
+        if str(body.get("again")) in long.LENGTHS:          # the studio's own choice, for another length
+            long.change(id_, lambda d: d.update(moments=long._with_ids(long.best(d, body["again"]), d), by="studio"))
+        if str(body.get("claude")) in long.LENGTHS:
+            if away or claude:
+                raise ReelError("Read the words and choose yourself: `reel shorts`." if claude else "This can only be done on the computer itself.")
+            line.add(jobs.LONG + id_, "choose", body["claude"])
+        if body.get("read"):
+            line.add(jobs.LONG + id_, "read", away=away)
+        have = {m["id"] for m in long.load(id_)["moments"]}
+        going = {j["item"] for j in line.all if j["reel"] == jobs.LONG + id_ and j["kind"] == "short" and j["state"] in ("waiting", "working")}
+        for m in dict.fromkeys(map(str, body.get("make") or [])):
+            if m in have - going:
+                line.add(jobs.LONG + id_, "short", m, away=away)
+    return web.json_response(await asyncio.to_thread(long.view, id_))
+
+
+async def long_file(request):
+    """The long video itself, for playing a moment on the page."""
+    path = long.source(long.load(request.match_info["id"]))
+    return web.FileResponse(path, headers={"Content-Type": mimetypes.guess_type(path.name)[0] or "video/mp4"})
+
+
 async def tone(request):
     """One of the studio's own sounds, so the page can play it."""
     import asyncio
@@ -603,7 +681,7 @@ def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
     app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.get("/api/reels/{name}/pulse", pulse), web.get("/api/looks", looks_), web.post("/api/luts", luts), web.get("/api/plan", plan), web.post("/api/plan", plan), web.get("/api/plan/posting-plan.ics", plan_calendar), web.post("/api/plan/{id}/file", plan_file), web.get("/api/plan/{id}/file", plan_file), web.get("/api/plan/{id}/cover", plan_cover), web.get("/api/post", posting), web.post("/api/post", posting), web.get("/api/share", share.share), web.put("/api/share", share.share), web.post("/api/open", share.open_),
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.get("/api/reels/{name}/pulse", pulse), web.post("/api/long", longs), web.get("/api/long/{id}", long_one), web.post("/api/long/{id}", long_one), web.delete("/api/long/{id}", long_one), web.get("/api/long/{id}/file", long_file), web.get("/api/looks", looks_), web.post("/api/luts", luts), web.get("/api/plan", plan), web.post("/api/plan", plan), web.get("/api/plan/posting-plan.ics", plan_calendar), web.post("/api/plan/{id}/file", plan_file), web.get("/api/plan/{id}/file", plan_file), web.get("/api/plan/{id}/cover", plan_cover), web.get("/api/post", posting), web.post("/api/post", posting), web.get("/api/share", share.share), web.put("/api/share", share.share), web.post("/api/open", share.open_),
                     web.get("/api/reels/{name}/versions", versions), web.post("/api/reels/{name}/versions", versions), web.get("/api/reels/{name}/other", other_file), web.post("/api/reels/{name}/keep", keep), web.post("/api/reels/{name}/show", show), web.post("/api/reels/{name}/listen", listen),
                     web.get("/api/paid", paid_), web.put("/api/paid", paid_), web.get("/api/paid/find", paid_find), web.get("/api/rent", rented), web.post("/api/rent", rented), web.post("/api/reels/{name}/no", ask_no), web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
