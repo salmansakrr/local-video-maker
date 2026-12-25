@@ -17,7 +17,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import director, edit, effects, get, hear, jobs, make, models, project, recipes, watch          # noqa: E402
+from reel import director, edit, effects, get, hear, jobs, letters, looks, make, models, project, recipes, watch          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -109,11 +109,11 @@ class Everything(unittest.TestCase):
         self.assertEqual(len(project.tries(twin, "takes", "a")), 1)
 
     def test_arabic_is_joined_and_runs_from_the_right(self):
-        self.assertEqual(edit.as_seen("two words"), "two words")
-        seen = edit.as_seen("\u0645\u0631\u062d\u0628\u0627 2 AI")          # marhaba 2 AI
+        self.assertEqual(letters.as_seen("two words"), "two words")
+        seen = letters.as_seen("\u0645\u0631\u062d\u0628\u0627 2 AI")          # marhaba 2 AI
         self.assertTrue(seen.startswith("AI 2 "))
         self.assertEqual(seen[-1], "\ufee3")          # the first letter, in its joined form, stands on the far right
-        layer, _, _ = edit.caption_layer("\u0645\u0631\u062d\u0628\u0627 \u0628\u0643", 1080, 1, 80, "#ffffff", "box", 0)
+        layer, _, _ = letters.caption_layer("\u0645\u0631\u062d\u0628\u0627 \u0628\u0643", 1080, 1, 80, {"style": "box"}, 0)
         half = layer.shape[1] // 2
         yellow = (layer[..., 0] > 240) & (layer[..., 2] < 120)
         self.assertGreater(yellow[:, half:].sum(), yellow[:, :half].sum())
@@ -121,9 +121,9 @@ class Everything(unittest.TestCase):
     def test_light_and_colour(self):
         grey, red = np.full((4, 4, 3), 100, np.uint8), np.zeros((4, 4, 3), np.uint8)
         red[..., 2] = 200
-        self.assertIsNone(edit.tuning({}))
-        self.assertAlmostEqual(int(edit.tuning({"bright": 1.5})(grey)[0, 0, 0]), 150, delta=1)
-        flat = edit.tuning({"colour": .001})(red)[0, 0]
+        self.assertIsNone(looks.apply({"look": "none"}))
+        self.assertAlmostEqual(int(looks.apply({"look": "none", "bright": 1.5})(grey)[0, 0, 0]), 150, delta=1)
+        flat = looks.apply({"look": "none", "colour": .001})(red)[0, 0]
         self.assertLess(int(flat.max()) - int(flat.min()), 3)
 
     def test_a_faster_voice_is_shorter(self):

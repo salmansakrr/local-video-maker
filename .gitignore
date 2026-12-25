@@ -10,3 +10,5 @@ times.json
 __pycache__/
 *.part
 removed/
+planner.json
+luts/

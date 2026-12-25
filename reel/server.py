@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import re
 from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, computer, config, director, edit, engine, get, jobs, make, models, project
+from . import __version__, computer, config, director, edit, engine, get, jobs, letters, looks, make, models, planner, project, share
 from .effects import SOUNDS, SR, VOICES
 from .project import ReelError
 
@@ -25,11 +26,16 @@ LOCAL_ONLY = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsaf
 @web.middleware
 async def guard(request: web.Request, handler):
     """Other websites open in the same browser must not be able to use the studio, so changes need a header a page elsewhere cannot send."""
-    host = request.host.rsplit(":", 1)[0]
-    if host not in ("127.0.0.1", "localhost"):
+    host, near = request.host.rsplit(":", 1)[0], share.ours(request)
+    if host not in ("127.0.0.1", "localhost") and not (config.load().get("share") and host == share.address()):
         return web.json_response({"error": "The studio only answers on this computer."}, status=403)
     if request.method not in ("GET", "HEAD") and request.headers.get("X-Reel") != "1":
         return web.json_response({"error": "This request did not come from the studio."}, status=403)
+    if not near and request.path not in ("/api/open", "/web/style.css") and not request.path.startswith("/fonts/"):
+        if not share.allowed(request):
+            return web.Response(text=share.DOOR, content_type="text/html", headers={"Content-Security-Policy": LOCAL_ONLY}) if request.path == "/" else web.json_response({"error": "Open the studio with its code first."}, status=401)
+        if share.owner_only(request):
+            return web.json_response({"error": "This can only be done on the computer itself."}, status=403)
     try:
         answer = await handler(request)
         answer.headers.setdefault("Content-Security-Policy", LOCAL_ONLY)
@@ -74,7 +80,7 @@ async def state(request):
         except ReelError as exc:
             out.append({"name": n, "title": n, "error": str(exc), "shots": 0, "filmed": 0, "done": False})
     return web.json_response({"version": __version__, "home": str(config.HOME), "projects": str(config.PROJECTS), "reels": out, "paused": line.paused,
-                              "jobs": line.all[-60:], "now": jobs.now(line), "getting": get.line.brief(), "sounds": list(SOUNDS), "voices": list(VOICES)})
+                              "owner": share.ours(request), "jobs": line.all[-60:], "now": jobs.now(line), "getting": get.line.brief(), "sounds": list(SOUNDS), "voices": list(VOICES)})
 
 
 async def health(request):
@@ -148,6 +154,7 @@ async def write(request):
     plan = body.get("plan")
     if not isinstance(plan, dict) or not all(isinstance(plan.get(k), dict) for k in ("pictures", "shots", "music", "edit")) or plan.get("shape") not in project.SHAPES:
         raise ReelError("That is not a complete plan.")
+    project.keep_version(name)
     project.save(name, plan)
     return web.json_response(full(name))
 
@@ -164,11 +171,15 @@ async def work(request):
         todo = jobs.everything_missing(name)
     elif kind in ("draw", "film", "music"):
         todo = [(kind, i) for i in (items or make.missing(name, {"draw": "pictures", "film": "shots", "music": "music"}[kind]))]
-    elif kind == "watchtake":
+    elif kind in ("watchtake", "treat"):
         todo = [(kind, i) for i in items]
     else:
         todo = [(kind, "")]
-    return web.json_response({"jobs": [line.add(name, k, i) for k, i in todo]})
+    made = [line.add(name, k, i) for k, i in todo]
+    for k in body.get("then", []):          # once everything of this film is drawn and filmed
+        if k in ("firstcut", "cut"):
+            made.append(line.add(name, k, "", patient=True))
+    return web.json_response({"jobs": made})
 
 
 async def stop(request):
@@ -193,7 +204,47 @@ async def close(request):
 
 async def copy(request):
     import asyncio
-    return web.json_response({"name": await asyncio.to_thread(project.duplicate, request.match_info["name"])})
+    name = request.match_info["name"]
+    body = await request.json()
+    if body.get("shape"):
+        return web.json_response({"name": await asyncio.to_thread(project.other_shape, name, str(body["shape"]))})
+    if body.get("next"):
+        return web.json_response({"name": await asyncio.to_thread(project.next_part, name, str(body["next"]))})
+    return web.json_response({"name": await asyncio.to_thread(project.duplicate, name)})
+
+
+async def versions(request):
+    """Earlier versions of the plan, and going back to one."""
+    name = request.match_info["name"]
+    project.load(name)
+    if request.method == "POST":
+        project.go_back(name, str((await request.json()).get("id", "")))
+        return web.json_response(full(name))
+    return web.json_response(project.versions(name))
+
+
+async def other_file(request):
+    """The finished film as a GIF or as sound alone."""
+    import asyncio
+    name, kind = request.match_info["name"], request.query.get("as", "")
+    found = project.tries(name, "cut", "reel") or project.tries(name, "cut", "draft")
+    if not found or kind not in ("gif", "mp3", "wav"):
+        raise ReelError("Make the video first.")
+    path = await asyncio.to_thread(edit.as_other, found[-1], kind)
+    return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{name}.{kind}"', "Content-Type": {"gif": "image/gif", "mp3": "audio/mpeg", "wav": "audio/wav"}[kind]})
+
+
+async def luts(request):
+    body = await request.text()
+    return web.json_response({"id": looks.keep_lut(Path(request.query.get("file", "")).stem, body)})
+
+
+async def plan(request):
+    """The calendar."""
+    if request.method == "POST":
+        body = await request.json()
+        return web.json_response(planner.set_channel(body["channel"]) if isinstance(body.get("channel"), dict) else planner.set_post(body.get("post") or {}))
+    return web.json_response(planner.load())
 
 
 async def srt(request):
@@ -218,12 +269,17 @@ async def settings(request):
     """The few choices a person may want to make. Nothing else in config.json can be changed from the page."""
     if request.method == "PUT":
         body = await request.json()
+        if "engine_url" in body:
+            url = str(body.pop("engine_url")).strip().rstrip("/") or config.DEFAULTS["engine_url"]
+            if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?", url):
+                raise ReelError("An address looks like http://192.168.1.20:8188")
+            config.save(engine_url=url)
         for key, value in body.items():
             if value not in CHOICES.get(key, ()):
                 raise ReelError("That setting does not exist.")
         config.save(**body)
     c = config.load()
-    return web.json_response({k: c[k] for k in CHOICES} | {"projects": str(config.PROJECTS), "models": c["models_dir"], "home": str(config.HOME), "version": __version__})
+    return web.json_response({k: c[k] for k in CHOICES} | {"engine_url": c["engine_url"], "projects": str(config.PROJECTS), "models": c["models_dir"], "home": str(config.HOME), "version": __version__})
 
 
 async def wave(request):
@@ -231,9 +287,24 @@ async def wave(request):
     import asyncio
     name = request.match_info["name"]
     path = project.inside(project.folder(name), request.query.get("file", ""))
-    if path is None or path.suffix not in (".mp4", ".flac", ".wav", ".mp3"):
+    if path is None or path.suffix not in (".mp4", ".webm", ".flac", ".wav", ".mp3"):
         raise web.HTTPNotFound()
     return web.json_response(await asyncio.to_thread(edit.loudness_of, path, path.stat().st_mtime), headers={"Cache-Control": "max-age=3600"})
+
+
+async def pulse(request):
+    """Where the beats of a tune are, or where somebody makes a sound in a take."""
+    import asyncio
+    name = request.match_info["name"]
+    path = project.inside(project.folder(name), request.query.get("file", ""))
+    if path is None or path.suffix not in (".mp4", ".webm", ".flac", ".wav", ".mp3"):
+        raise web.HTTPNotFound()
+    find = edit.voiced_of if request.query.get("find") == "voice" else edit.beats_of
+    return web.json_response(await asyncio.to_thread(find, path, path.stat().st_mtime))
+
+
+async def looks_(request):
+    return web.json_response({"looks": looks.for_page(), "faces": {k: v[2] for k, v in letters.FACES.items()}})
 
 
 async def listen(request):
@@ -251,7 +322,7 @@ async def keep(request):
     if shot not in data["shots"]:
         raise ReelError("That shot does not exist.")
     key = next(k for n in range(1, 999) if (k := f"moment_{n}") not in data["pictures"])
-    await asyncio.to_thread(make.still, name, shot, float(body.get("at", 0)), key)
+    await asyncio.to_thread(make.still, name, shot, float(body.get("at", 0)), key, int(body["take"]) if str(body.get("take") or "").isdigit() else None)
     title = f"{data['shots'][shot].get('title') or shot} at {float(body.get('at', 0)):.1f} s"
     project.change(name, lambda d: d["pictures"].setdefault(key, {"title": title[:40], "own": True, "words": f"A still from shot {shot}."}))
     return web.json_response({"id": key})
@@ -350,7 +421,7 @@ async def tone(request):
 async def file(request):
     name, path = request.match_info["name"], request.match_info["path"]
     target = project.inside(project.folder(name), path)
-    if target is None or target.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".flac", ".wav", ".mp3"):
+    if target is None or target.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm", ".flac", ".wav", ".mp3"):
         raise web.HTTPNotFound()
     return web.FileResponse(target, headers={"Content-Type": mimetypes.guess_type(target.name)[0] or "application/octet-stream"})
 
@@ -359,19 +430,36 @@ def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
     app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.post("/api/reels/{name}/keep", keep), web.post("/api/reels/{name}/show", show), web.post("/api/reels/{name}/listen", listen),
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.get("/api/reels/{name}/pulse", pulse), web.get("/api/looks", looks_), web.post("/api/luts", luts), web.get("/api/plan", plan), web.post("/api/plan", plan), web.get("/api/share", share.share), web.put("/api/share", share.share), web.post("/api/open", share.open_),
+                    web.get("/api/reels/{name}/versions", versions), web.post("/api/reels/{name}/versions", versions), web.get("/api/reels/{name}/other", other_file), web.post("/api/reels/{name}/keep", keep), web.post("/api/reels/{name}/show", show), web.post("/api/reels/{name}/listen", listen),
                     web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app
 
 
 def main() -> None:
+    import asyncio
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     config.PROJECTS.mkdir(parents=True, exist_ok=True)
     line.after = director.finished
     line.begin()
-    web.run_app(build(), host="127.0.0.1", port=config.PORT, print=lambda *_: log.info("The studio is open at %s", config.URL))
+
+    async def run() -> None:
+        share._runner = web.AppRunner(build())
+        await share._runner.setup()
+        await web.TCPSite(share._runner, "127.0.0.1", config.PORT).start()
+        log.info("The studio is open at %s", config.URL)
+        if config.load().get("share"):
+            try:
+                await share.turn(True)
+            except OSError:
+                log.warning("Other devices cannot open the studio: that address is taken.")
+        await asyncio.Event().wait()
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

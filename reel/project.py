@@ -76,6 +76,69 @@ def save(name: str, data: dict) -> None:
         tmp.replace(path)
 
 
+def keep_version(name: str, every: float = 300) -> None:
+    """Puts the plan aside before it changes, at most every five minutes, so somebody can go back to this morning."""
+    import time
+    path, box = folder(name) / "reel.json", folder(name) / "versions"
+    old = sorted(box.glob("*.json")) if box.is_dir() else []
+    if not path.is_file() or (old and time.time() - old[-1].stat().st_mtime < every) or (old and old[-1].read_bytes() == path.read_bytes()):
+        return
+    box.mkdir(exist_ok=True)
+    target = box / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    target.write_bytes(path.read_bytes())
+    for p in old[:-59]:
+        p.unlink()
+
+
+def versions(name: str) -> list[dict]:
+    out = []
+    for p in sorted((folder(name) / "versions").glob("*.json"), reverse=True):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            out.append({"id": p.stem, "clips": len(d.get("edit", {}).get("clips", [])), "shots": len(d.get("shots", {}))})
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def go_back(name: str, version: str) -> None:
+    if not re.fullmatch(r"\d{8}-\d{6}", version) or not (path := folder(name) / "versions" / f"{version}.json").is_file():
+        raise ReelError("That version is not here.")
+    with _lock:
+        keep_version(name, 0)
+        now, old = load(name), json.loads(path.read_text(encoding="utf-8"))
+        for group in ("pictures", "shots", "music"):          # what was made since stays on the shelf
+            old[group] = {**now[group], **old.get(group, {})}
+        save(name, old)
+
+
+def next_part(name: str, title: str) -> str:
+    """A new film with the same people, places and look, and an empty story."""
+    import shutil
+    data = load(name)
+    made = create(title, data["shape"])
+    shutil.copytree(folder(name) / "pictures", folder(made) / "pictures", dirs_exist_ok=True)
+    keep = ("look", "avoid", "pictures")
+
+    def fill(d: dict) -> None:
+        d.update({k: data[k] for k in keep if k in data})
+        for k in ("caption", "fps"):
+            if k in data["edit"]:
+                d["edit"][k] = data["edit"][k]
+        d["idea"]["story"] = f"The next part after “{data.get('title', name)}”. " + (f"What happened there: {data['idea'].get('story', '')}" if data.get("idea", {}).get("story") else "")
+    change(made, fill)
+    return made
+
+
+def other_shape(name: str, shape: str) -> str:
+    """The same film in another shape: everything filmed stays, the edit cuts it to the new frame."""
+    if shape not in SHAPES:
+        raise ReelError("There is no such shape.")
+    made = duplicate(name)
+    change(made, lambda d: d.update(shape=shape, title=f"{load(name).get('title', name)} {'9:16' if shape == 'tall' else '16:9' if shape == 'wide' else '1:1'}"))
+    return made
+
+
 def change(name: str, edit) -> dict:
     """Reads, changes and writes in one step, so a render that ends never overwrites what somebody just typed."""
     with _lock:

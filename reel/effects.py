@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.signal import butter, fftconvolve, sosfilt
+from scipy.ndimage import uniform_filter
+from scipy.signal import butter, fftconvolve, istft, sosfilt, stft
 
 SR = 48000
 _rng = np.random.default_rng(7)
@@ -104,7 +105,111 @@ def tape(x):
     return np.tanh(level(band(np.interp(wobble * SR, np.arange(n), x), 200, 6200), -18) * 1.25) / 1.2
 
 
-VOICES = {"phone": phone, "tape": tape}
+def _pitch(x, k):
+    """Higher or lower without getting faster: the sound is stretched in short overlapping pieces, then played at another speed."""
+    if len(x) < 4096:
+        return x
+    size, hop = 2048, 512
+    x = np.pad(x, (0, size))
+    window, wide = np.hanning(size), int(len(x) * k) + size
+    out, total = np.zeros(wide), np.zeros(wide)
+    before = None
+    for i in range(0, wide - size, hop):          # each piece is moved a little so it meets the one before it in step
+        at = min(max(0, int(i / k)), len(x) - size)
+        if before is not None:
+            near = range(max(-at, -256), min(257, len(x) - size - at), 8)
+            at += max(near, key=lambda d: float(np.dot(x[at + d:at + d + hop], before)), default=0)
+        out[i:i + size] += x[at:at + size] * window
+        total[i:i + size] += window
+        before = x[min(at + hop, len(x) - hop):][:hop]
+    out = out / np.maximum(total, .1)
+    n = len(x) - size
+    return np.interp(np.arange(n) * k, np.arange(len(out)), out).astype(np.float32)
+
+
+def deep(x):
+    return level(_pitch(x, .8))
+
+
+def high(x):
+    return level(_pitch(x, 1.3))
+
+
+def robot(x):
+    t = np.arange(len(x)) / SR
+    return level(np.tanh((x * np.sin(2 * np.pi * 55 * t) * 1.4 + x * .35) * 1.6).astype(np.float32))
+
+
+def echo(x):
+    out = x.copy()
+    for n, loud in ((.24, .42), (.48, .2), (.72, .09)):
+        i = int(n * SR)
+        if len(x) > i:
+            out[i:] += x[:-i] * loud
+    return out
+
+
+def hall(x):
+    n = int(1.5 * SR)
+    tail = np.random.default_rng(5).normal(0, 1, n) * np.exp(-np.arange(n) / SR / .32)
+    wet = fftconvolve(x, band(tail, 180, 5200))[:len(x)]
+    return level(x + wet * (.45 * (np.abs(x).max() + 1e-9) / (np.abs(wet).max() + 1e-9))).astype(np.float32)
+
+
+def clear(x):
+    """Closer to the ear: less boom, more of what makes words clear, and the quiet parts lifted."""
+    x = sosfilt(butter(2, 95, "highpass", fs=SR, output="sos"), x) + band(x, 2600, 7000) * .5
+    loud = smooth(np.abs(x), .04) + 1e-4
+    return level((x * np.clip((.12 / loud) ** .4, .5, 2.2)).astype(np.float32))
+
+
+VOICES = {f.__name__: f for f in (clear, phone, tape, echo, hall, deep, high, robot)}
+
+
+def clean(x):
+    """Takes the steady noise out of a voice: fans, hiss, hum. What is there in the quietest moments is taken off everywhere."""
+    if len(x) < SR // 2:
+        return x
+    x = sosfilt(butter(2, 75, "highpass", fs=SR, output="sos"), x).astype(np.float32)
+    _, _, z = stft(x, SR, nperseg=2048, noverlap=1536)
+    size = np.abs(z)
+    noise = np.percentile(size, 12, axis=1, keepdims=True) * 2.2
+    keep = np.clip((size - noise) / (size + 1e-9), .06, 1)
+    keep = uniform_filter(keep, (3, 5))
+    _, y = istft(z * keep, SR, nperseg=2048, noverlap=1536)
+    return y[:len(x)].astype(np.float32)
+
+
+def beats(x, rate):
+    """The seconds a tune can be tapped along to. The pulse is found in how suddenly the sound grows, then followed through the tune."""
+    step = rate // 100
+    if len(x) < rate * 3:
+        return []
+    _, _, z = stft(x, rate, nperseg=1024, noverlap=1024 - step)
+    loud = np.log1p(np.abs(z) * 100)
+    rise = np.maximum(0, np.diff(loud, axis=1)).sum(0)
+    rise = np.maximum(0, rise - uniform_filter(rise, 60))
+    if rise.max() < 1e-6:
+        return []
+    rise = rise / rise.std()
+    lags = np.arange(35, 101)          # 60 to 171 beats a minute
+    same = np.array([np.mean(rise[lag:] * rise[:-lag]) for lag in lags]) * np.exp(-.5 * (np.log2(lags / 52) / .9) ** 2)
+    pulse = int(lags[same.argmax()])
+    score, back = rise.copy(), np.full(len(rise), -1)
+    for i in range(pulse // 2, len(rise)):
+        a, b = max(0, i - 2 * pulse), i - pulse // 2
+        if b <= a:
+            continue
+        gap = i - np.arange(a, b)
+        s = score[a:b] - 60 * np.log(gap / pulse) ** 2
+        k = int(s.argmax())
+        if s[k] > 0:
+            score[i], back[i] = rise[i] + s[k], a + k
+    i, out = len(rise) - pulse + int(score[-pulse:].argmax()), []
+    while i >= 0:
+        out.append(i)
+        i = int(back[i])
+    return [round((i + 1) * step / rate, 2) for i in reversed(out)]
 
 
 def smooth(x, seconds):

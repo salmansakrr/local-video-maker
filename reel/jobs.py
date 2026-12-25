@@ -12,11 +12,11 @@ from . import config, edit, engine, make, project, watch
 from .project import ReelError
 
 log = logging.getLogger("reel.jobs")
-CARD, KINDS, TRIES = ("draw", "film", "music"), ("draw", "film", "music", "firstcut", "cut", "draft", "watch", "watchtake"), 3
+CARD, KINDS, TRIES = ("draw", "film", "music"), ("draw", "film", "music", "firstcut", "cut", "draft", "watch", "watchtake", "treat"), 3
 TEMPORARY = ("frozen", "lost this job", "stopped answering")
 SAVED = config.HOME / "queue.json"
 TIMES = config.HOME / "times.json"
-GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15}          # seconds; film is per second of film
+GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15, "treat": 15}          # seconds; film is per second of film
 
 
 def size(reel: str, kind: str, item: str) -> int:
@@ -65,16 +65,16 @@ class Jobs:
             threading.Thread(target=self._work, args=(card,), daemon=True).start()
 
     def _save(self) -> None:
-        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked")} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
+        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
 
-    def add(self, reel: str, kind: str, item: str = "") -> dict:
+    def add(self, reel: str, kind: str, item: str = "", patient: bool = False) -> dict:
         if kind not in KINDS:
             raise ReelError(f"There is no job called {kind}.")
         with self.wake:
             same = next((j for j in self.all if j["state"] == "waiting" and (j["reel"], j["kind"], j["item"]) == (reel, kind, item)), None)
             if same:
                 return same
-            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": time.time(), "result": None}
+            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": time.time(), "result": None, "patient": patient}
             self.all = [j for j in self.all if j["state"] in ("waiting", "working")] + [j for j in self.all if j["state"] not in ("waiting", "working")][-80:] + [job]
             self._save()
             self.wake.notify_all()
@@ -105,7 +105,9 @@ class Jobs:
     def _next(self, card: bool) -> dict | None:
         if card and self.paused:
             return None
-        return next((j for j in sorted(self.all, key=lambda j: j["asked"]) if j["state"] == "waiting" and (j["kind"] in CARD) == card), None)
+        busy = [j for j in self.all if j["state"] in ("waiting", "working", "stopping")]
+        ready = lambda j: not j.get("patient") or not any(o["reel"] == j["reel"] and o is not j and (o["kind"] in CARD or (o.get("patient") and o["asked"] < j["asked"])) for o in busy)          # noqa: E731
+        return next((j for j in sorted(self.all, key=lambda j: j["asked"]) if j["state"] == "waiting" and (j["kind"] in CARD) == card and ready(j)), None)
 
     def _work(self, card: bool) -> None:
         while True:
@@ -126,6 +128,7 @@ class Jobs:
             job["took"], job["ended"] = round(time.time() - job["began"]), time.time()
             with self.wake:
                 self._save()
+                self.wake.notify_all()
                 if job["state"] == "done":
                     known, key = times(), f"{job['kind']}:{size(job['reel'], job['kind'], job['item'])}"
                     known[key] = [*known.get(key, []), job["took"]][-9:]
@@ -147,6 +150,8 @@ class Jobs:
         if kind in ("cut", "draft"):
             path = edit.render(name, draft=kind == "draft", **how)
             return path.name
+        if kind == "treat":
+            return make.treat(name, item)
         job["note"] = "Watching it"
         return watch.take(name, item) if kind == "watchtake" else watch.reel(name)
 

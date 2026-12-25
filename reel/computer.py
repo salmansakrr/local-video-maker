@@ -60,3 +60,23 @@ def look(models: Path) -> dict:
     while not here.exists() and here != here.parent:
         here = here.parent
     return {"system": {"Darwin": "Mac"}.get(platform.system(), platform.system()), "card": card(), "ram_gb": ram_gb(), "free_gb": round(shutil.disk_usage(here).free / 1e9), "models_dir": str(models)}
+
+
+def free_memory() -> float:
+    """Memory nobody uses right now, in GB."""
+    import os
+    import sys
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            box = (ctypes.c_ulonglong * 8)()
+            ctypes.cast(box, ctypes.POINTER(ctypes.c_ulong))[0] = 64
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(box))
+            return box[2] / 1e9
+        if sys.platform.startswith("linux"):
+            for line in open("/proc/meminfo", encoding="ascii"):
+                if line.startswith("MemAvailable"):
+                    return int(line.split()[1]) / 1e6
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9 / 3
+    except (OSError, ValueError, AttributeError):
+        return 4.0

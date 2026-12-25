@@ -16,7 +16,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from . import hear
-from .edit import faces, font, seconds_of
+from .edit import faces, seconds_of
+from .letters import font
 from .project import folder, load
 
 PER_SECOND, ACROSS, DOWN, WIDE = 5, 12, 5, 168

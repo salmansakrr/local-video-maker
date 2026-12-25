@@ -5,10 +5,9 @@ import random
 import re
 import subprocess
 from pathlib import Path
-from typing import Callable
 
 from . import config, engine, recipes
-from .project import SHAPES, ReelError, change, chosen, folder, load, next_file, tries
+from .project import ReelError, change, chosen, folder, load, next_file, tries
 
 REAL = ("Photograph from a real film, live action, cinema camera, real people, natural skin with pores, real fabric, real light and shadow, sharp focus. "
         "No text, no logo.")
@@ -98,15 +97,15 @@ def play(name: str, key: str, **how) -> Path:
     return target
 
 
-def still(name: str, shot: str, second: float | None, key: str) -> Path:
+def still(name: str, shot: str, second: float | None, key: str, take: int | None = None) -> Path:
     """Saves one still of a take as a picture, the last one if no second is given: the next shot can go on from there."""
     import cv2
     data = load(name)
-    path = chosen(name, "takes", shot, data["shots"].get(shot, {}).get("take"))
+    path = chosen(name, "takes", shot, take or data["shots"].get(shot, {}).get("take"))
     if path is None:
         raise ReelError(f"Shot {shot} has not been filmed yet.")
     video, best = cv2.VideoCapture(str(path)), None
-    stop = None if second is None else max(0, round(second * recipes.FPS))
+    stop = None if second is None else max(0, int(second * (video.get(cv2.CAP_PROP_FPS) or recipes.FPS) + .01))
     n = 0
     while stop is None or n <= stop:
         ok, frame = video.read()
@@ -136,12 +135,14 @@ def bring_in(name: str, source: Path, title: str, voice: bool = False) -> dict:
         key, n = f"{base}_{n}", n + 1
     target = next_file(name, where, key, {"shot": ".mp4", "picture": ".png", "music": ".flac"}[kind])
     part = target.with_name("_" + target.name)
-    w, h = SHAPES[load(name)["shape"]]
-    how = {"shot": ["-vf", f"fps={recipes.FPS},scale={w}:{h}:force_original_aspect_ratio=increase:flags=bicubic,crop={w}:{h},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"],
+    about = subprocess.run([hear.FFMPEG, "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", str(source)], capture_output=True, text=True, errors="replace").stderr
+    found = re.search(r"([\d.]+) fps", about)
+    rate = min(60, max(recipes.FPS, round(float(found[1])))) if found else recipes.FPS          # the whole picture stays, at most 1080 on its short side; the edit decides what is shown
+    how = {"shot": ["-vf", f"fps={rate},scale='if(gt(iw,ih),-2,min(1080,iw))':'if(gt(iw,ih),min(1080,ih),-2)':flags=bicubic,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"],
            "picture": ["-frames:v", "1"], "music": ["-vn", "-ac", "2", "-ar", "48000"]}[kind]
     silent = []
     if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
-        sounds = b"Audio:" in subprocess.run([hear.FFMPEG, "-hide_banner", "-i", str(source)], capture_output=True).stderr
+        sounds = "Audio:" in about
         silent = [] if sounds else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
     done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
     if done.returncode or not part.exists():
@@ -149,8 +150,44 @@ def bring_in(name: str, source: Path, title: str, voice: bool = False) -> dict:
         raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])
     part.replace(target)
     new = {"title": Path(title).stem[:40], "own": True, "words": "Brought in by the person."} | ({"voice": True} if voice else {})
-    change(name, lambda d: d[group].setdefault(key, new))
+
+    def add(d: dict) -> None:
+        d[group].setdefault(key, new)
+        if kind == "shot" and rate >= 29 and not d["edit"]["clips"] and "fps" not in d["edit"]:          # a film made of phone videos runs at their speed
+            d["edit"]["fps"] = 30
+    change(name, add)
     return {"kind": kind, "id": key}
+
+
+def treat(name: str, item: str) -> str:
+    """A changed copy of a take, as a new shot of its own. Every clip that asked for it gets it. `item` is shot:how:take."""
+    from . import motion
+    shot, how, take, *_ = (item + ":::").split(":")
+    data = load(name)
+    if shot not in data["shots"] or how not in motion.HOW:
+        raise ReelError("That cannot be done to this shot.")
+    source = chosen(name, "takes", shot, int(take) if take.isdigit() else data["shots"][shot].get("take"))
+    if source is None:
+        raise ReelError(f"Shot {shot} has not been filmed yet.")
+    key = next(k for n in range(1, 999) if (k := f"{shot[:28]}_{how}" + (str(n) if n > 1 else "")) not in data["shots"])
+    target = next_file(name, "takes", key, ".webm" if how == "cut" else ".mp4")
+    motion.copy(source, target, how)
+    from .edit import seconds_of
+    long = seconds_of(target)
+
+    def swap(d: dict) -> None:
+        old = d["shots"][shot]
+        d["shots"][key] = {"title": f"{old.get('title') or shot}, {motion.HOW[how].lower()}"[:60], "own": True, "words": f"Shot {shot}, {motion.HOW[how].lower()}.", **({"say": old["say"]} if old.get("say") and how != "back" else {})}
+        for c in [*d["edit"]["clips"], *d["edit"].get("layers", [])]:
+            if c.get("shot") == shot and c.get("treat") == how:
+                del c["treat"]
+                c.pop("take", None)
+                c["shot"] = key
+                if how == "back" and "out" in c:
+                    c["in"], c["out"] = round(max(0, long - c["out"]), 3), round(long - c.get("in", 0), 3)
+                    c["captions"] = []
+    change(name, swap)
+    return key
 
 
 def add_file(name: str, kind: str, key: str, source: Path) -> Path:
