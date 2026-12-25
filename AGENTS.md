@@ -68,7 +68,7 @@ reel jobs | wait | stop title | pause | go
 
 `reel make` can take hours. Start it, tell the person how long it may take, and look at each result as it lands, not at the end. On a laptop card with 16 GB, a picture took us one to three minutes and a five-second shot five to seven. Your card will differ, so measure the first one and say that.
 
-The plan is one file. [guide/plan.md](guide/plan.md) has every field. The smallest useful one:
+The plan is one file. [guide/plan.md](guide/plan.md) has every field. A whole one that became a finished film is in [examples/best-film/reel.json](examples/best-film/reel.json). The smallest useful one:
 
 ```json
 {"title": "Late", "shape": "tall",

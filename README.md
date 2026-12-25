@@ -6,7 +6,11 @@ Local Video Maker gives Claude, or any AI that can run commands, everything it n
 
 It also comes with the part that took us longest: [AGENTS.md](AGENTS.md) and the [guide](guide/), the lessons from every reel that failed before the good ones. Your AI reads them first.
 
-![The cutting page](docs/edit.png)
+[![Best Film, six stills](docs/best-film.jpg)](docs/best-film.mp4)
+
+**[Watch "Best Film", 34 seconds](docs/best-film.mp4).** Written with Claude; every face, voice and note was made with this studio on one gaming laptop. The whole plan is in [examples/best-film](examples/best-film/reel.json): copy the folder into `projects` to film your own version.
+
+![The editor, with Best Film open](docs/edit.png)
 
 ## Start with Claude Code
 
