@@ -5,7 +5,7 @@
   --tape: #f2efe6; --ink: #1b1b1b; --pencil: #f3d34a; --text: #ededed; --soft: #b4b4b4; --red: #ff8a75; --green: #9bd3a4;
 }
 * { box-sizing: border-box }
-html { background: var(--wall); color: var(--text); font: 500 15px/1.5 Manrope, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+html { color-scheme: dark; background: var(--wall); color: var(--text); font: 500 15px/1.5 Manrope, system-ui, sans-serif; -webkit-font-smoothing: antialiased }
 body { margin: 0; min-height: 100vh }
 [hidden] { display: none !important }
 h1, h2, h3, p { margin: 0; text-wrap: balance }
@@ -31,6 +31,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 30px 24px 80px }
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 26px; margin-top: 28px }
 .can { padding: 0; border: 0; background: none; text-align: left; min-height: 0; display: grid; gap: 10px; align-content: start } .can:hover { background: none } .can:hover .frame { outline: 2px solid var(--pencil) }
 .frame { aspect-ratio: 9/16; background: var(--slot); border-radius: 4px; overflow: hidden; display: grid; place-items: center; color: var(--soft); font-size: 13px; text-align: center }
+.frame .soon { opacity: .35 } .frame > * { grid-area: 1/1 } .frame > span { z-index: 1 }
 .frame.wide { aspect-ratio: 16/9 } .frame.square { aspect-ratio: 1 }
 .frame :is(img, video) { width: 100%; height: 100%; object-fit: cover; display: block }
 .can small, .soft { color: var(--soft); font-size: 13px }

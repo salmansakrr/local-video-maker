@@ -79,8 +79,9 @@ function idea() { const i = R.plan.idea ||= {}; return el('div', { class: 'idea'
 
 function item(kind, id, plan, face, job, extra) {
   const group = { pictures: 'pictures', takes: 'shots' }[kind], all = R.files[kind][id] || [], key = kind === 'takes' ? 'take' : 'pick', now = pick(kind, id, plan[key]);
+  const first = kind === 'takes' && R.plan.pictures[plan.picture], opening = first && pick('pictures', plan.picture, first.pick);          // an unfilmed shot shows the picture it will open on
   const busy = S.jobs.find(j => j.reel === R.name && j.item === id && j.kind === job && ['waiting', 'working'].includes(j.state));
-  return el('article', { class: 'item' }, el('div', { class: 'frame ' + (R.plan.shape === 'tall' ? '' : R.plan.shape) }, now ? face(src(kind, now)) : busy ? (busy.state === 'working' ? NAMES[job] : 'Waiting its turn') : 'Not made yet'), el('div', {}, el('span', { class: 'tape' }, plan.title || id)),
+  return el('article', { class: 'item' }, el('div', { class: 'frame ' + (R.plan.shape === 'tall' ? '' : R.plan.shape) }, now ? face(src(kind, now)) : [opening && el('img', { class: 'soon', src: src('pictures', opening), alt: '' }), el('span', {}, busy ? (busy.state === 'working' ? NAMES[job] : 'Waiting its turn') : 'Not made yet')]), el('div', {}, el('span', { class: 'tape' }, plan.title || id)),
     all.length > 1 && el('div', { class: 'tries', role: 'group', 'aria-label': 'Versions' }, all.map(f => el('button', { type: 'button', 'aria-pressed': String(f === now), 'aria-label': `Version ${number(f)}`, onclick: () => { R.plan[group][id][key] = number(f); save(); draw(); } }, String(number(f))))),
     extra, field('Words', plan, 'words', { area: 5 }), el('div', { class: 'row' }, el('button', { type: 'button', disabled: !!busy, onclick: () => work(job, [id]) }, now ? 'Try another' : { draw: 'Draw it', film: 'Film it' }[job])));
 }

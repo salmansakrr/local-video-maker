@@ -46,7 +46,7 @@ When something came out wrong, open [guide/faults.md](guide/faults.md) before yo
 
 ## How to use the studio
 
-Run it from this folder: `reel.cmd` on Windows, `./reel.sh` elsewhere. Every command prints JSON. The person can watch the work live on the page that `reel open` shows, and can change anything there. So read `reel.json` again before you write to it.
+Run it from this folder: `.\reel.cmd` on Windows, `./reel.sh` elsewhere. Every command prints JSON. The person can watch the work live on the page that `reel open` shows, and can change anything there. So read `reel.json` again before you write to it.
 
 ```
 reel new "Title"            makes projects/title/reel.json (add --shape wide or square)

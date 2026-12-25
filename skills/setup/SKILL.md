@@ -26,4 +26,4 @@ The program comes with this plugin, in `${CLAUDE_PLUGIN_ROOT}`. It is copied to 
    python "${CLAUDE_PLUGIN_ROOT}/install.py" --to "<folder>" --engine --models all
    ```
    Only the studio: leave out `--engine` and `--models`. They already have ComfyUI: `--use-engine "<its folder>"` in place of `--engine`. Big files on another drive: `--models-dir "<folder>"`.
-5. **Prove it.** Run `reel.cmd open` (Windows) or `./reel.sh open` in the studio folder. With the engine: make a small reel with one picture and one three-second shot, look at both, and tell the person how long each took. That is the number to plan with.
+5. **Prove it.** Run `.\reel.cmd open` (Windows) or `./reel.sh open` in the studio folder. With the engine: make a small reel with one picture and one three-second shot, look at both, and tell the person how long each took. That is the number to plan with.

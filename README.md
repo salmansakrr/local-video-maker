@@ -33,7 +33,7 @@ cd REPO
 python install.py --engine --models all
 ```
 
-Then `reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this folder. Most look for `AGENTS.md` by themselves; if yours does not, tell it to read that file first.
+Then `.\reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this folder. Most look for `AGENTS.md` by themselves; if yours does not, tell it to read that file first.
 
 ## What it needs
 
