@@ -454,10 +454,13 @@ def card_frames(c: dict, W: int, H: int, here: Path):
         logo.thumbnail((int(560 * unit), int(200 * unit)), Image.LANCZOS)
         parts.append((np.asarray(logo), y, 0))
         y += logo.height + 64 * unit
+    big, together = 104, [letters.as_seen(x) for x in [*card.get("lines", []), card.get("accent")] if x]
+    while big > 40 and any(letters.length(x, letters.font(big * unit, x)) > W * .86 for x in together):          # the lines belong together, so they are one size
+        big -= 2
     for line in card.get("lines", []):
-        row(line, 104, text, .0, 2)
+        row(line, big, text, .0, 2)
     if card.get("accent"):
-        row(card["accent"], 104, accent, .22, 34)
+        row(card["accent"], big, accent, .22, 34)
     for line in card.get("small", []):
         row(line, 46, text, .5, 0)
     if card.get("button"):

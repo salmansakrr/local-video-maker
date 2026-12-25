@@ -141,6 +141,10 @@ def report(path: Path, out: Path, name: str | None = None) -> dict:
         made, m, changes, heard = a.result(), b.result(), c.result(), d.result()
     length, wrong, notes = seconds_of(path), [], []
     m["frozen"] = [f for f in m["frozen"] if not (f[1] is None and length - f[0] < 1.5)]
+    if name and m["frozen"]:          # an end card may stand still
+        from .edit import timeline
+        cards = [(c["at"], c["at"] + c["frames"] / c["rate"]) for c in timeline(name, load(name))[0] if "card" in c]
+        m["frozen"] = [f for f in m["frozen"] if not any(a - .2 <= f[0] and (length if f[1] is None else f[1]) <= b + .2 for a, b in cards)]
     if m["black"]:
         wrong.append(f"The picture is black at {', '.join(f'{s[0]} s' for s in m['black'])}.")
     if m["frozen"]:
