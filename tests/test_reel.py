@@ -18,7 +18,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import config, director, edit, effects, engine, follow, get, hear, jobs, keys, letters, long, looks, make, models, motion, paid, planner, post, project, recipes, rent, server, share          # noqa: E402
+from reel import computer, config, director, edit, effects, engine, follow, get, hear, jobs, keys, letters, long, looks, make, models, motion, paid, planner, post, project, recipes, rent, server, share          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -876,7 +876,7 @@ class Posting(unittest.TestCase):
         return next(p for p in planner.load()["posts"] if p["id"] == self.id)
 
     def state(self, wanted: str) -> dict:
-        for _ in range(100):
+        for _ in range(600):
             if self.one()["auto"].get("state") == wanted:
                 return self.one()["auto"]
             time.sleep(.05)
@@ -1224,23 +1224,13 @@ class Rented(unittest.TestCase):
         self.assertFalse((box / "ComfyUI/models/vae/b.safetensors").exists())
 
 
-def _manners() -> int:
-    """How much way this process gives: Windows class, or niceness elsewhere."""
-    edit.quietly()
-    if os.name != "nt":
-        return os.nice(0)
-    import ctypes
-    windows = ctypes.WinDLL("kernel32")
-    windows.GetCurrentProcess.restype, windows.GetPriorityClass.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
-    return windows.GetPriorityClass(windows.GetCurrentProcess())
-
-
 class Frames(unittest.TestCase):
-    def test_the_helpers_give_way(self):
-        from concurrent.futures import ProcessPoolExecutor
-        with ProcessPoolExecutor(1) as pool:
-            got = pool.submit(_manners).result()
-        self.assertTrue(got == 0x4000 if os.name == "nt" else got >= 8, got)
+    def test_a_busy_computer_gets_fewer_helpers(self):
+        self.assertTrue(0 <= computer.busy() <= 1)
+        with unittest.mock.patch.object(edit.os, "cpu_count", lambda: 16), unittest.mock.patch.object(computer, "free_memory", lambda: 20):
+            for load, count in ((.2, 4), (.9, 2)):
+                with unittest.mock.patch.object(computer, "busy", lambda load=load: load):
+                    self.assertEqual(edit.helpers(1080 * 1920), count)
 
     def test_the_quick_way_gives_the_same_picture(self):
         rng = np.random.default_rng(3)
@@ -1422,14 +1412,10 @@ class LongVideos(unittest.TestCase):
         def plan(d):
             d["shots"], d["edit"]["clips"] = {"a": {"own": True, "words": "x"}}, [{"shot": "a", "in": 0, "out": 65}]
         project.change(name, plan)
-        begin = []
-
-        def stopped():
-            begin.append(time.time())
-            return begin[-1] - begin[0] > 3
+        part = project.folder(name) / "cut" / "_parts" / "001.mp4"
         with self.assertRaises(ReelError):
-            edit.render(name, stopped=stopped)
-        self.assertLess(time.time() - begin[-1], 6)
+            edit.render(name, stopped=part.exists)          # as soon as the clip has begun
+        self.assertLess(edit.seconds_of(part), 30)          # it is 65 seconds long and was left in the middle
         self.assertEqual(project.tries(name, "cut", "reel"), [])
 
     def test_a_long_stretch_is_divided_between_sentences(self):

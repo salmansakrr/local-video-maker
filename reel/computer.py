@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import platform
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -80,3 +82,21 @@ def free_memory() -> float:
         return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9 / 3
     except (OSError, ValueError, AttributeError):
         return 4.0
+
+
+def busy() -> float:
+    """How much of the processor is in use right now, 0 to 1."""
+    if platform.system() != "Windows":
+        try:
+            return min(1.0, os.getloadavg()[0] / (os.cpu_count() or 1))
+        except (OSError, AttributeError):
+            return 0.0
+
+    def times() -> list[int]:
+        box = [ctypes.c_ulonglong() for _ in range(3)]          # idle, kernel with idle in it, user
+        return [b.value for b in box] if ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, box)) else [0, 0, 0]
+    a = times()
+    time.sleep(.4)
+    b = times()
+    whole = (b[1] - a[1]) + (b[2] - a[2])
+    return max(0.0, 1 - (b[0] - a[0]) / whole) if whole else 0.0

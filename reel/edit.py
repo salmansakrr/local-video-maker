@@ -707,24 +707,15 @@ def mix(name: str, data: dict, clips: list[dict], total: float) -> np.ndarray:
 
 # ---------------------------------------------------------------- all together
 def helpers(size: int) -> int:
-    """How many clips are made side by side: fewer when memory is short, because filming may be using it."""
+    """How many clips are made side by side: fewer when memory is short, because filming may be using it, and two while a game or something else keeps the computer busy."""
     free = computer.free_memory()
-    return int(max(1, min(4, (os.cpu_count() or 4) // 3, (free - 1) / (.45 + size / 3e6))))
+    return int(max(1, min(2 if computer.busy() > .6 else 4, (os.cpu_count() or 4) // 3, (free - 1) / (.45 + size / 3e6))))
 
 
 def quietly() -> None:
-    """Making clips gives way to filming and to whatever else the person is doing."""
-    try:
-        if os.name == "nt":
-            import ctypes
-            windows = ctypes.WinDLL("kernel32")
-            windows.GetCurrentProcess.restype = ctypes.c_void_p          # without this the handle is cut in half and nothing happens
-            windows.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-            windows.SetPriorityClass(windows.GetCurrentProcess(), 0x4000)
-        else:
-            os.nice(8)
-    except (OSError, AttributeError):
-        pass
+    """Making clips gives way to whatever else the person is doing. Not on Windows: there a program that gives way gets nothing at all while a game runs, and the cut stands still."""
+    if hasattr(os, "nice"):
+        os.nice(8)
 
 
 def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t: None, stopped: Callable[[], bool] = lambda: False) -> Path:
