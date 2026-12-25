@@ -66,7 +66,8 @@ setInterval(move, 1000);
 /* a model on its way: seen from every page */
 const GB = n => (n / 1e9).toFixed(1), pace = f => f.speed ? `${(f.speed / 1e6).toFixed(1)} MB a second, ${span((f.size - f.have) / f.speed)} left` : 'Measuring the speed';
 function getting() { const g = S.getting; $('getting').hidden = !g || !!(g.note && !g.name); if (!g || !g.name) return; $('gettext').textContent = `Downloading ${g.files > 1 ? `${g.files} files` : 'a model'}: ${GB(g.have)} of ${GB(g.size)} GB${g.speed ? `, ${span((g.size - g.have) / g.speed)} left` : ''}`; $('getfill').style.width = 100 * g.have / g.size + '%'; $('getting').title = `${g.name}\n${pace(g)}`; }
-async function engine() { const n = $('engine'); try { const e = await api('/engine'); n.className = 'engine' + (e.engine ? ' on' : ''); n.textContent = e.engine ? 'Video engine ready' : e.installed ? 'Video engine starts when you film' : 'Editing only: no video engine here'; } catch { n.textContent = ''; } setTimeout(engine, 30000); }
+let films = true;
+async function engine() { const n = $('engine'); try { const e = await api('/engine'); films = !!(e.engine || e.installed); if ($('films')) $('films').hidden = films; n.className = 'engine' + (e.engine ? ' on' : ''); n.textContent = e.engine ? 'Video engine ready' : e.installed ? 'Video engine starts when you film' : 'Editing only: no video engine here'; } catch { n.textContent = ''; } setTimeout(engine, 30000); }
 
 /* ---- bringing in your own files ---- */
 const send = (name, file, told) => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('POST', `/api/reels/${name}/bring?file=${encodeURIComponent(file.name)}`); x.setRequestHeader('X-Reel', '1');
@@ -90,7 +91,7 @@ function home() {
   const ask = el('textarea', { rows: 3, id: 'ask', placeholder: IDEAS[Math.floor(Math.random() * IDEAS.length)], 'aria-label': 'What should your film be about?' }), shape = el('select', { 'aria-label': 'Shape' }, [['tall', 'Tall, for phones'], ['wide', 'Wide'], ['square', 'Square']].map(([v, t]) => el('option', { value: v }, t))), files = chooser(true);
   const go = btn('Make it', guard(async () => { const text = ask.value.trim() || ask.placeholder; go.disabled = true; try { const d = await api('/reels', { title: await title(text), shape: shape.value }); await api(`/reels/${d.name}/talk`, { text }); location.hash = d.name; } finally { go.disabled = false; } }), 'main');
   ask.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } };
-  main.replaceChildren(el('section', { class: 'hello' }, el('h1', {}, 'What should your film be about?'), ask, el('div', { class: 'row' }, go, shape, el('span', { class: 'grow' }), btn('Use my own videos', () => files.click()), btn('Start empty', guard(async () => { const d = await api('/reels', { title: `Untitled ${new Date().toISOString().slice(5, 16).replace(/[-T:]/g, ' ')}`, shape: shape.value }); location.hash = d.name; }), 'plain'), files), el('p', { class: 'soft', id: 'pays' }, pays())),
+  main.replaceChildren(el('section', { class: 'hello' }, el('h1', {}, 'What should your film be about?'), ask, el('div', { class: 'row' }, go, shape, el('span', { class: 'grow' }), btn('Use my own videos', () => files.click()), btn('Start empty', guard(async () => { const d = await api('/reels', { title: `Untitled ${new Date().toISOString().slice(5, 16).replace(/[-T:]/g, ' ')}`, shape: shape.value }); location.hash = d.name; }), 'plain'), files), el('p', { class: 'soft', id: 'pays' }, pays()), el('p', { class: 'soft', id: 'films', hidden: films }, 'Drawing and filming are not installed on this computer yet. ', btn('See what fits it', () => location.hash = '/computer', 'link'))),
     el('div', { class: 'shelf', id: 'shelf' }));
   shelves(true);
 }
@@ -158,9 +159,19 @@ const machine = guard(async () => {
   const need = Object.keys(d.ready).some(k => !d.ready[k] && a[k]?.choice);
   main.replaceChildren(el('h1', {}, c.card.name || 'No graphics card for filming'), el('p', { class: 'say' }, [c.card.kind === 'nvidia' && `${c.card.gb} GB on the card`, `${c.ram_gb} GB of memory`, `${c.free_gb} GB free for models`].filter(Boolean).join(', ')),
     el('div', { class: 'parts' }, row('film', 'Filming'), row('pictures', 'Pictures'), row('music', 'Music'), el('div', { class: 'part' }, el('h2', {}, 'Editing'), el('div', {}, el('b', {}, 'Edit, captions, sounds, watching'), el('p', { class: 'soft' }, 'Works on any computer.')), el('div'), el('span', { class: 'tape' }, 'Ready'))),
-    ...a.notes.map(n => el('p', { class: 'say' }, n)), el('div', { id: 'models' }),
-    need ? el('div', { class: 'panel', style: { marginTop: '24px', maxWidth: '760px' } }, el('h2', {}, 'Get what is missing'), el('p', { class: 'soft' }, 'Ask Claude to set up Reel Studio, or run this in the studio folder. It carries on where it stopped.'), el('p', {}, el('span', { class: 'code' }, 'python install.py --auto'))) : '');
+    ...a.notes.map(n => el('p', { class: 'say' }, n)), el('div', { id: 'install' }), el('div', { id: 'models' }));
+  installer(need, a);
   modelList(a);
+});
+/* the button that installs what is missing */
+let installTimer = null;
+const installer = guard(async (need, a) => {
+  clearTimeout(installTimer); const box = $('install'); if (!box) return; const i = (await api('/downloads')).install, ask = on => guard(async () => { await api('/downloads', { install: on }); installer(need, a); });
+  const inside = i?.running ? [el('h2', {}, i.step), el('p', { class: 'soft' }, `${i.minutes ? `Running for ${i.minutes} min. ` : ''}The engine alone is a few gigabytes and says nothing while it comes. You can use the rest of the studio meanwhile.`), el('div', { class: 'row' }, el('span', { class: 'pulse' }), btn('Stop', ask(false)))]
+    : i && !i.ok ? [el('h2', {}, i.stopped ? 'Stopped' : 'The installation stopped'), i.stopped ? null : el('p', { class: 'code' }, i.last.join(' ')), el('div', { class: 'row' }, btn('Go on', ask(true), 'main'))]
+      : i?.ok ? [el('h2', {}, 'Installed'), el('p', { class: 'soft' }, 'Pictures, filming and music are ready. The engine starts by itself with the first picture.')]
+        : need ? [el('h2', {}, 'Get what is missing'), el('p', { class: 'soft' }, `At most ${a.download_gb} GB, with the versions marked “Best for this computer”. It carries on where it stopped if something goes wrong.`), el('div', { class: 'row' }, btn('Install everything that fits', ask(true), 'main'))] : [];
+  box.replaceChildren(inside.length ? el('div', { class: 'panel', style: { marginTop: '24px', maxWidth: '760px' } }, ...inside.filter(Boolean)) : ''); if (i?.running) installTimer = setTimeout(() => installer(need, a), 3000);
 });
 /* every version there is, with what is coming and buttons that work */
 let listTimer = null;

@@ -142,7 +142,7 @@ def bring_in(name: str, source: Path, title: str) -> dict:
     if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
         sounds = b"Audio:" in subprocess.run([hear.FFMPEG, "-hide_banner", "-i", str(source)], capture_output=True).stderr
         silent = [] if sounds else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
+    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
     if done.returncode or not part.exists():
         part.unlink(missing_ok=True)
         raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])

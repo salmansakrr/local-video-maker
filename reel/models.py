@@ -8,30 +8,64 @@ Proof says how sure we are:
 from __future__ import annotations
 
 HF = "https://huggingface.co/"
-_LTX, _LTX2, _SMALL = "unsloth/LTX-2.5-GGUF/resolve/main/", "comfyicu/LTX-2.5/resolve/main/", "joeygambino/LTX-2.5-Quantized/resolve/main/"
-_QWEN, _KLEIN = "Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/", "Comfy-Org/flux2-klein-4B/resolve/main/split_files/"
+# The exact version of each collection. Newer uploads are not used until somebody has tried them and changed the line here.
+VERSION = {
+    "comfyicu/LTX-2.5": "1026e00f808dbd9601911479b22d65b760737dc8",
+    "unsloth/LTX-2.5-GGUF": "ac3c540c6025903784336e99b2dc179385c4c3b7",
+    "joeygambino/LTX-2.5-Quantized": "00f505424717d526f7b00f51c415de789c3f661c",
+    "Comfy-Org/Qwen-Image-Edit_ComfyUI": "f68ace85e60b4a02a323e394253731947657b7d2",
+    "unsloth/Qwen-Image-Edit-2511-GGUF": "52838251db242ddd8e8d0118de36c71006d7c397",
+    "lightx2v/Qwen-Image-Edit-2511-Lightning": "107d238d68b8387e32843d0b4a2e24ceb0d3ad86",
+    "Comfy-Org/Qwen-Image_ComfyUI": "1f12b17be14c89b026c51a91d67c32f84bb047bc",
+    "Comfy-Org/flux2-klein-4B": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "Comfy-Org/ace_step_1.5_ComfyUI_files": "371bb1680f8c88d8c1083f6ffb6330d3d55bff76",
+}
 
-# key: (folder, address, size in bytes). The size is checked, so a broken download is never used.
+
+def _at(repo: str, path: str) -> str:
+    return f"{repo}/resolve/{VERSION[repo]}/{path}"
+
+
+# key: (folder, address, size in bytes, sha256). Both are checked, so a broken or swapped download is never used.
 FILES = {
-    "film_int8": ("unet", _LTX2 + "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors", 21504034224),
-    "film_q8": ("unet", _LTX + "distilled/ltx-2.5-22b-distilled-Q8_0.gguf", 22779666816),
-    "film_q4": ("unet", _LTX + "distilled/ltx-2.5-22b-distilled-Q4_K_M.gguf", 13584703872),
-    "film_small": ("unet", _SMALL + "LTX25-distilled-DiT-comfy-w4a8.safetensors", 12520362840),
-    "reader": ("text_encoders", _LTX2 + "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", 15372971786),
-    "reader_small": ("text_encoders", _SMALL + "gemma4-12b-ltx25-comfy-w4a8.safetensors", 10604342914),
-    "decoder": ("vae", _LTX2 + "vae/ltx-2.5-video-vae-bf16.safetensors", 1472223346),
-    "decoder_light": ("vae", _LTX + "vae/ltx-2.5-video-vae-conv-bf16.safetensors", 1452269922),
-    "voice": ("vae", _LTX + "vae/ltx-2.5-audio-vae-bf16.safetensors", 364866540),
-    "doubler": ("latent_upscale_models", _LTX + "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors", 995778752),
-    "qwen_int8": ("unet", "Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_int8_convrot.safetensors", 20499083824),
-    "qwen_q4": ("unet", "unsloth/Qwen-Image-Edit-2511-GGUF/resolve/main/qwen-image-edit-2511-Q4_K_M.gguf", 12842830432),
-    "qwen_fast": ("loras", "lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors", 849608296),
-    "qwen_reader": ("text_encoders", _QWEN + "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", 9384670680),
-    "qwen_decoder": ("vae", _QWEN + "vae/qwen_image_vae.safetensors", 253806246),
-    "klein": ("unet", _KLEIN + "diffusion_models/flux-2-klein-4b.safetensors", 7751105712),
-    "klein_reader": ("text_encoders", _KLEIN + "text_encoders/qwen_3_4b_fp4_flux2.safetensors", 3848213998),
-    "klein_decoder": ("vae", _KLEIN + "vae/flux2-vae.safetensors", 336211292),
-    "ace": ("checkpoints", "Comfy-Org/ace_step_1.5_ComfyUI_files/resolve/main/checkpoints/ace_step_1.5_turbo_aio.safetensors", 10025478736),
+    "film_int8": ("unet", _at("comfyicu/LTX-2.5", "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"), 21504034224,
+        "c4279eeff115cbeaca494bd2183e7d768c38fe85a184dc6afbb7159157c44334"),
+    "film_q8": ("unet", _at("unsloth/LTX-2.5-GGUF", "distilled/ltx-2.5-22b-distilled-Q8_0.gguf"), 22779666816,
+        "110f262ab19e1580613fd6d0cc9a58b91ddfd79b5dc603d137f4ba3b62a874ba"),
+    "film_q4": ("unet", _at("unsloth/LTX-2.5-GGUF", "distilled/ltx-2.5-22b-distilled-Q4_K_M.gguf"), 13584703872,
+        "ba40d53770314e69e88361661e55c6cc3b12a363646ba2ea53c8bcd459b66747"),
+    "film_small": ("unet", _at("joeygambino/LTX-2.5-Quantized", "LTX25-distilled-DiT-comfy-w4a8.safetensors"), 12520362840,
+        "7f7c0fc3f3452932c8d9dad7fe851b5361b77d4f33d2fa7f9fa2976e27ca7776"),
+    "reader": ("text_encoders", _at("comfyicu/LTX-2.5", "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"), 15372971786,
+        "09a89e084de1a149c3de60cfe9dfd3e5161967eb09eea39e806fcdeffdd568de"),
+    "reader_small": ("text_encoders", _at("joeygambino/LTX-2.5-Quantized", "gemma4-12b-ltx25-comfy-w4a8.safetensors"), 10604342914,
+        "bdd2d205d795b9692d2beea357dd28f3c530cccadcdf88ce64f5d978e3573a68"),
+    "decoder": ("vae", _at("comfyicu/LTX-2.5", "vae/ltx-2.5-video-vae-bf16.safetensors"), 1472223346,
+        "847e14ca7f3355debca0cea4eaa24ac0fbcdf0061da054ac89ca638a869ddba3"),
+    "decoder_light": ("vae", _at("unsloth/LTX-2.5-GGUF", "vae/ltx-2.5-video-vae-conv-bf16.safetensors"), 1452269922,
+        "685b06ee3d9b2039647698fc4ea33175112462fc374e2777312c907897dfce8d"),
+    "voice": ("vae", _at("unsloth/LTX-2.5-GGUF", "vae/ltx-2.5-audio-vae-bf16.safetensors"), 364866540,
+        "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"),
+    "doubler": ("latent_upscale_models", _at("unsloth/LTX-2.5-GGUF", "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"), 995778752,
+        "eb5a71fe4068ee87ccdb1c3aa635e547ca76bd2d30ae20ae889f2c325c0677e8"),
+    "qwen_int8": ("unet", _at("Comfy-Org/Qwen-Image-Edit_ComfyUI", "split_files/diffusion_models/qwen_image_edit_2511_int8_convrot.safetensors"), 20499083824,
+        "11b5af5ac601821d73930c84846c9a158e67177356daf927ce1c8d10f3963829"),
+    "qwen_q4": ("unet", _at("unsloth/Qwen-Image-Edit-2511-GGUF", "qwen-image-edit-2511-Q4_K_M.gguf"), 12842830432,
+        "07951f61941a81e236cbd4a9b6f250d49626b3ba518f260135bf2e01a87cf1c8"),
+    "qwen_fast": ("loras", _at("lightx2v/Qwen-Image-Edit-2511-Lightning", "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"), 849608296,
+        "22226e8d05d354bb356627d428809f5afd7819399b077238a2b70a82883a904f"),
+    "qwen_reader": ("text_encoders", _at("Comfy-Org/Qwen-Image_ComfyUI", "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"), 9384670680,
+        "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4"),
+    "qwen_decoder": ("vae", _at("Comfy-Org/Qwen-Image_ComfyUI", "split_files/vae/qwen_image_vae.safetensors"), 253806246,
+        "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"),
+    "klein": ("unet", _at("Comfy-Org/flux2-klein-4B", "split_files/diffusion_models/flux-2-klein-4b.safetensors"), 7751105712,
+        "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"),
+    "klein_reader": ("text_encoders", _at("Comfy-Org/flux2-klein-4B", "split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors"), 3848213998,
+        "3eab03a77adb0ee5304a4e677d5c10ac22f9049c1d7c894adca4f8bb39206ca8"),
+    "klein_decoder": ("vae", _at("Comfy-Org/flux2-klein-4B", "split_files/vae/flux2-vae.safetensors"), 336211292,
+        "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"),
+    "ace": ("checkpoints", _at("Comfy-Org/ace_step_1.5_ComfyUI_files", "checkpoints/ace_step_1.5_turbo_aio.safetensors"), 10025478736,
+        "67b0f43aa5c51c840bd0228e6a935d8ff416ec87e5df2fc0637da17a561252bc"),
 }
 _REST = ["voice", "doubler"]
 SETS = {

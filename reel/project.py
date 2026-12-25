@@ -85,6 +85,23 @@ def change(name: str, edit) -> dict:
         return data
 
 
+def inside(root: Path, path: str) -> Path | None:
+    """A file inside `root`, or None. Network and drive addresses are refused before Windows gets to look at them."""
+    path = str(path)
+    if not path or "\\" in path or ":" in path or path.startswith("/") or "\0" in path:
+        return None
+    root = root.resolve()
+    found = (root / path).resolve()
+    return found if found.is_relative_to(root) and found.is_file() else None
+
+
+def local(path: str) -> Path:
+    """A file somebody names on the command line. Never one on another computer."""
+    if str(path).replace("\\", "/").startswith("//"):
+        raise ReelError("Only files on this computer can be used.")
+    return Path(path)
+
+
 def remove(name: str) -> Path:
     """Takes a film off the shelf. Its folder is only moved, to `removed` beside the projects, so nothing is lost."""
     import time

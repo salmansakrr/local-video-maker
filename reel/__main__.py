@@ -103,7 +103,7 @@ def main(argv: list[str]) -> int:
     need = {"new": 1, "show": 1, "check": 1, "make": 1, "draw": 1, "film": 1, "music": 1, "take": 2, "firstcut": 1, "cut": 1, "watch": 1, "pick": 4, "add": 4, "still": 3, "stop": 1}
     if len(rest) < need.get(cmd, 0):
         raise ReelError(f"'{cmd}' needs more words. See:  reel --help")
-    if cmd == "watch" and Path(rest[0]).is_file():
+    if cmd == "watch" and project.local(rest[0]).is_file():
         from . import watch
         source = Path(rest[0]).resolve()
         return show(watch.report(source, config.HOME / "watched" / project.slug(source.stem)))
@@ -119,7 +119,7 @@ def main(argv: list[str]) -> int:
         if group is None:
             raise ReelError("Say picture, shot or music.")
         if cmd == "add":
-            path = make.add_file(rest[0], where, rest[2], Path(rest[3]))
+            path = make.add_file(rest[0], where, rest[2], project.local(rest[3]))
             project.change(rest[0], lambda d: d[group].setdefault(rest[2], {"words": "Added from a file."}))
             return show({"added": str(path)})
         number = int(rest[3])

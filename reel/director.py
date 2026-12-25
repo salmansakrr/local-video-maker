@@ -21,8 +21,9 @@ from . import config, project
 from .project import ReelError
 
 log = logging.getLogger("reel.director")
-RUN = ".\\reel.cmd" if sys.platform == "win32" else "./reel.sh"
-ALLOWED = ["Read", "Glob", "Grep", "Edit(./projects/**)", "Write(./projects/**)", "Edit(./LESSONS.md)", "Write(./LESSONS.md)", "Bash(./reel.sh *)", "Bash(./reel.cmd *)", "PowerShell(./reel.cmd *)", "PowerShell(.\\reel.cmd *)"]
+RUN = ".\\venv\\Scripts\\python.exe -X utf8 -m reel" if sys.platform == "win32" else "./reel.sh"
+# Reading inside the studio folder needs no rule; reading anywhere else is refused. reel.cmd is left out on purpose: Windows would run what follows an "&".
+ALLOWED = ["Edit(./projects/**)", "Write(./projects/**)", "Edit(./LESSONS.md)", "Write(./LESSONS.md)", "Bash(./reel.sh *)", "PowerShell(.\\venv\\Scripts\\python.exe -X utf8 -m reel *)"]
 MOST_ROUNDS = 60          # how often the studio wakes Claude for one wish, so a mistake can never go on for ever
 RULES = """You are the director inside Reel Studio. The person sees the studio page and your messages beside it, not your commands or files. You work on one reel: `{name}` (projects/{name}/reel.json).
 
@@ -84,7 +85,7 @@ def talk(name: str) -> dict:
                 kept = json.loads(_file(name).read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 kept = {}
-            _state[name] = {"session": kept.get("session", ""), "messages": kept.get("messages", []), "cost": kept.get("cost", 0), "rounds": kept.get("rounds", 0),
+            _state[name] = {"session": kept["session"] if re.fullmatch(r"[0-9a-f-]{36}", str(kept.get("session", ""))) else "", "messages": kept.get("messages", []), "cost": kept.get("cost", 0), "rounds": kept.get("rounds", 0),
                             "wants": kept.get("wants", False), "state": "resting", "doing": "", "next": [], "process": None}
         return _state[name]
 
@@ -146,8 +147,8 @@ def still_at(name: str, moment: dict) -> Path:
     """The picture on screen at that moment: from the finished video, or from the take that was being played."""
     import cv2
     root = project.folder(name).resolve()
-    path = (root / str(moment.get("file", ""))).resolve()
-    if not path.is_relative_to(root) or not path.is_file() or path.suffix != ".mp4":
+    path = project.inside(root, moment.get("file", ""))
+    if path is None or path.suffix != ".mp4":
         raise ReelError("That moment could not be found.")
     video = cv2.VideoCapture(str(path))
     video.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(moment.get("inside", moment["at"]))) * 1000)

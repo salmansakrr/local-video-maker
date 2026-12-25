@@ -29,6 +29,7 @@ from reel import computer, config, get as get_file, models          # noqa: E402
 
 TORCH = "https://download.pytorch.org/whl/cu130"
 COMFY = "v0.47.0"          # the version these recipes were tested with
+GGUF = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
 SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "times.json", "*.log")
 
 
@@ -72,7 +73,8 @@ def engine() -> None:
     if not (folder / "main.py").exists():
         run("git", "clone", "--depth", "1", "--branch", COMFY, "https://github.com/comfyanonymous/ComfyUI.git", folder)
     if not (folder / "custom_nodes" / "ComfyUI-GGUF").exists():
-        run("git", "clone", "--depth", "1", "https://github.com/city96/ComfyUI-GGUF.git", folder / "custom_nodes" / "ComfyUI-GGUF")
+        run("git", "clone", "https://github.com/city96/ComfyUI-GGUF.git", folder / "custom_nodes" / "ComfyUI-GGUF")
+        run("git", "checkout", "-q", GGUF, cwd=folder / "custom_nodes" / "ComfyUI-GGUF")
     py = venv(HERE / "engine" / "venv")
     run(py, "-m", "pip", "install", "-q", "torch==2.14.1", "torchvision", "torchaudio", "--index-url", TORCH)
     run(py, "-m", "pip", "install", "-q", "-r", folder / "requirements.txt", "gguf")

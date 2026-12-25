@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from . import config, effects, hear
 from .effects import SR
-from .project import SHAPES, ReelError, change, chosen, folder, load, next_file
+from .project import SHAPES, ReelError, change, chosen, folder, inside, load, next_file
 
 FPS = 24
 _ramp = np.arange(256) / 255
@@ -323,8 +323,8 @@ def card_frames(c: dict, W: int, H: int, here: Path):
         y += h + gap * unit
 
     if card.get("logo"):
-        path = (here / card["logo"]).resolve()
-        if not path.is_relative_to(here.resolve()) or not path.is_file():
+        path = inside(here, card["logo"])
+        if path is None:
             raise ReelError("The logo of the end card must be a picture inside the reel's own folder.")
         logo = Image.open(path).convert("RGBA")
         logo.thumbnail((int(560 * unit), int(200 * unit)), Image.LANCZOS)

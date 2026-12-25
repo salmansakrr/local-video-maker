@@ -1,0 +1,15 @@
+name: It works on my computer
+description: Cards and systems we could not test ourselves. This is the most useful thing you can send.
+body:
+  - type: textarea
+    attributes:
+      label: Your computer
+      description: "Paste what this prints: python install.py --recommend"
+    validations: {required: true}
+  - type: input
+    attributes: {label: "Which models (for example: film=int8 pictures=klein)"}
+    validations: {required: true}
+  - type: input
+    attributes: {label: "How long for one picture, and for one five-second shot?"}
+  - type: textarea
+    attributes: {label: Anything that surprised you}

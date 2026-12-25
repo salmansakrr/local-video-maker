@@ -1,8 +1,13 @@
 """Downloading models. The installer and the page use the same code, and the page also sees a download somebody started in a terminal."""
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -31,7 +36,7 @@ def part(key: str) -> Path:
 
 def present(key: str) -> bool:
     """Here, in our own folder or in the folders of the ComfyUI we use, and complete."""
-    folder, _, size = models.FILES[key]
+    folder, _, size, _ = models.FILES[key]
     also = Path(config.load()["engine_dir"]) / "models"
     return any(_size(base / name / models.filename(key)) == size for base in (root(), also) for name in {folder, {"unet": "diffusion_models", "text_encoders": "clip"}.get(folder, folder)})
 
@@ -51,9 +56,18 @@ def moving(key: str) -> bool:
         return False
 
 
+def fingerprint(path: Path) -> str:
+    """sha256 of a file. About a minute for the largest."""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while block := f.read(1 << 22):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def fetch(key: str, say: Callable[[str], None] = print, stopped: Callable[[], bool] = lambda: False) -> None:
     """Gets one file. It goes on where it stopped, and only counts when it has exactly the right size."""
-    folder, address, size = models.FILES[key]
+    _, address, size, known = models.FILES[key]
     final, half = place(key), part(key)
     if present(key):
         return say(f"  {final.name} is here")
@@ -94,6 +108,10 @@ def fetch(key: str, say: Callable[[str], None] = print, stopped: Callable[[], bo
     if _size(half) != size:
         half.unlink()
         raise RuntimeError(f"{final.name} arrived with the wrong size. Run this again.")
+    say(f"  Checking {final.name}")
+    if fingerprint(half) != known:
+        half.unlink()
+        raise RuntimeError(f"{final.name} is not the file we know: its fingerprint is different, so it was thrown away. Try again, and if it happens twice, tell us.")
     half.replace(final)
     say(f"  {final.name} is here")
 
@@ -140,7 +158,7 @@ class Downloads:
     def files(self) -> dict:
         """Every file: here, coming, waiting, half done or not here."""
         out = {}
-        for key, (_, _, size) in models.FILES.items():
+        for key, (_, _, size, _) in models.FILES.items():
             have = size if present(key) else min(size, _size(part(key)))
             state = "here" if have == size and present(key) else "coming" if key == self.now or moving(key) else "waiting" if key in self.line else "half" if have else "no"
             out[key] = {"file": models.filename(key), "size": size, "have": have, "state": state, "ours": key == self.now}
@@ -157,4 +175,43 @@ class Downloads:
         return {"files": len(coming) + len(self.line), "name": coming[0]["file"] if coming else "", "size": sum(f["size"] for f in coming) + waiting, "have": sum(f["have"] for f in coming), "speed": sum(f["speed"] for f in coming), "note": self.note}
 
 
+class Install:
+    """The installer, started from the page, so nobody has to open a terminal. The same command can be run by hand and carries on where this stopped."""
+
+    def __init__(self) -> None:
+        self.process, self.began, self.stopped = None, 0.0, False
+
+    def start(self) -> None:
+        if self.running():
+            return
+        self.stopped, self.began = False, time.time()
+        with (config.HOME / "install.log").open("w", encoding="utf-8") as out:
+            self.process = subprocess.Popen([sys.executable, "-X", "utf8", "-u", str(config.HOME / "install.py"), "--auto"], cwd=config.HOME, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), start_new_session=sys.platform != "win32")
+
+    def running(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def stop(self) -> None:
+        if not self.running():
+            return
+        self.stopped = True
+        if sys.platform == "win32":          # the installer and what it started, nothing else
+            subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            os.killpg(self.process.pid, signal.SIGTERM)
+
+    def state(self) -> dict | None:
+        if self.process is None:
+            return None
+        try:
+            said = [t for t in (config.HOME / "install.log").read_text(encoding="utf-8", errors="replace").splitlines() if t.strip()]
+        except OSError:
+            said = []
+        steps = [t for t in said if not t.startswith(" ")]
+        done = self.process.poll()
+        return {"running": done is None, "ok": done == 0, "stopped": self.stopped, "minutes": round((time.time() - self.began) / 60), "step": steps[-1] if steps else "Starting", "last": said[-3:] if done else []}
+
+
 line = Downloads()
+install = Install()

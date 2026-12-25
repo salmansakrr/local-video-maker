@@ -16,6 +16,7 @@ button { min-height: 40px; padding: 0 16px; border: 1px solid var(--edge); borde
 button:hover { background: #333 } button:active { transform: scale(.97) } button:disabled { opacity: .45; cursor: default }
 button.main { background: var(--pencil); border-color: var(--pencil); color: var(--ink) } button.main:hover { background: #ffe26a }
 button.plain { background: none; border-color: transparent; color: var(--soft); padding: 0 10px } button.plain:hover { color: var(--text) }
+button.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--pencil); text-decoration: underline; text-underline-offset: 3px }
 :focus-visible { outline: 2px solid var(--pencil); outline-offset: 2px }
 input, textarea, select { width: 100%; background: var(--slot); border: 1px solid var(--edge); border-radius: 6px; padding: 9px 11px; min-height: 40px }
 textarea { resize: vertical; line-height: 1.5 } label { display: block; color: var(--soft); font-size: 13px; font-weight: 600 } label > :is(input, textarea, select) { display: block; margin-top: 5px; color: var(--text); font-size: 15px; font-weight: 500 }

@@ -1,0 +1,16 @@
+name: Something does not work
+description: Tell us what happened. Plain words are fine.
+body:
+  - type: textarea
+    attributes: {label: What did you do, and what happened instead?}
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Your computer
+      description: "Paste what this prints: python install.py --recommend"
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: The end of the log
+      description: The last 30 lines of studio.log, and of engine.log if it was about drawing or filming. Look through them first and take out anything private.
+      render: text

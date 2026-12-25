@@ -1,4 +1,5 @@
 """Fast checks that need no graphics card and no models:  python -m unittest"""
+import hashlib
 import json
 import os
 import sys
@@ -63,7 +64,7 @@ class Own(unittest.TestCase):
         name = project.create("notes")
         take(name, "a", 1)
         self.assertTrue(director.still_at(name, {"at": .5, "file": "takes/a_1.mp4"}).exists())
-        for bad in ("../notes/reel.json", "C:/Windows/win.ini", "reel.json"):
+        for bad in ("../notes/reel.json", "C:/Windows/win.ini", "reel.json", "\\\\somewhere\\share\\x.mp4", "//somewhere/share/x.mp4"):
             with self.assertRaises(ReelError):
                 director.still_at(name, {"at": .5, "file": bad})
 
@@ -103,7 +104,7 @@ class Getting(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.root = Path(tempfile.mkdtemp())
         for p in (unittest.mock.patch.object(get, "root", lambda: self.root), unittest.mock.patch.object(models, "HF", f"http://127.0.0.1:{self.server.server_port}/"),
-                  unittest.mock.patch.dict(models.FILES, {"small": ("vae", "x/small.bin", len(data)), "wrong": ("vae", "x/wrong.bin", len(data) - 5)})):
+                  unittest.mock.patch.dict(models.FILES, {"small": ("vae", "x/small.bin", len(data), hashlib.sha256(data).hexdigest()), "wrong": ("vae", "x/wrong.bin", len(data) - 5, ""), "swapped": ("vae", "x/swapped.bin", len(data), "0" * 64)})):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self.server.shutdown)
@@ -123,6 +124,17 @@ class Getting(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             get.fetch("small", lambda t: None)
         self.assertTrue(get.moving("small"))
+
+    def test_a_file_somebody_swapped_is_thrown_away(self):
+        with self.assertRaises(RuntimeError):
+            get.fetch("swapped", lambda t: None)
+        self.assertFalse(get.place("swapped").exists() or get.part("swapped").exists())
+
+    def test_every_model_has_a_fixed_version_and_a_fingerprint(self):
+        for key, (_, address, _, known) in models.FILES.items():
+            if key not in ("small", "wrong", "swapped"):
+                self.assertRegex(address, r"/resolve/[0-9a-f]{40}/")
+                self.assertRegex(known, r"^[0-9a-f]{64}$")
 
     def test_a_file_of_the_wrong_size_is_never_used(self):
         with self.assertRaises(RuntimeError):
@@ -150,7 +162,12 @@ class Claude(unittest.TestCase):
 
     def test_claude_gets_only_the_studio(self):
         for rule in director.ALLOWED:
-            self.assertTrue(rule in ("Read", "Glob", "Grep") or "projects" in rule or "LESSONS" in rule or "reel." in rule, rule)
+            self.assertRegex(rule, r"^(Edit|Write)\(\./(projects/\*\*|LESSONS\.md)\)$|^Bash\(\./reel\.sh \*\)$|^PowerShell\(\.\\venv\\Scripts\\python\.exe -X utf8 -m reel \*\)$")
+
+    def test_a_shared_film_cannot_slip_an_option_to_claude(self):
+        name = project.create("shared")
+        (project.folder(name) / "talk.json").write_text(json.dumps({"session": "--dangerously-skip-permissions", "messages": []}), encoding="utf-8")
+        self.assertEqual(director.talk(name)["session"], "")
 
 
 class Plan(unittest.TestCase):

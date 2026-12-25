@@ -17,6 +17,11 @@ WEB = Path(__file__).resolve().parent / "web"
 line = jobs.Jobs()
 
 
+# The page may load nothing from outside, and no other page may show it in a frame.
+LOCAL_ONLY = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+              "frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+
+
 @web.middleware
 async def guard(request: web.Request, handler):
     """Other websites open in the same browser must not be able to use the studio, so changes need a header a page elsewhere cannot send."""
@@ -26,7 +31,10 @@ async def guard(request: web.Request, handler):
     if request.method not in ("GET", "HEAD") and request.headers.get("X-Reel") != "1":
         return web.json_response({"error": "This request did not come from the studio."}, status=403)
     try:
-        return await handler(request)
+        answer = await handler(request)
+        answer.headers.setdefault("Content-Security-Policy", LOCAL_ONLY)
+        answer.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return answer
     except ReelError as exc:
         return web.json_response({"error": str(exc)}, status=400)
     except json.JSONDecodeError:
@@ -80,12 +88,16 @@ async def downloads(request):
     import asyncio
     files, use = await asyncio.to_thread(get.line.files), config.load()["use"]
     sets = {part: [{"id": k, "name": v["name"], "files": v["files"], "gb": models.size_gb(part, k), "use": use.get(part) == k} for k, v in versions.items()] for part, versions in models.SETS.items()}
-    return web.json_response({"files": files, "sets": sets, "note": get.line.note, "folder": config.load()["models_dir"]})
+    return web.json_response({"files": files, "sets": sets, "note": get.line.note, "install": get.install.state(), "folder": config.load()["models_dir"]})
 
 
 async def want(request):
-    """Get a version, stop getting, or use one that is here."""
+    """Get a version, stop getting, use one that is here, or install everything that suits this computer."""
+    import asyncio
     body = await request.json()
+    if "install" in body:
+        await asyncio.to_thread(get.install.start if body["install"] else get.install.stop)
+        return web.json_response({"install": get.install.state()})
     if body.get("stop"):
         get.line.stop()
         return web.json_response({"stopped": True})
@@ -247,9 +259,8 @@ async def tone(request):
 
 async def file(request):
     name, path = request.match_info["name"], request.match_info["path"]
-    root = project.folder(name).resolve()
-    target = (root / path).resolve()
-    if not target.is_relative_to(root) or not target.is_file() or target.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".flac", ".wav", ".mp3"):
+    target = project.inside(project.folder(name), path)
+    if target is None or target.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".flac", ".wav", ".mp3"):
         raise web.HTTPNotFound()
     return web.FileResponse(target, headers={"Content-Type": mimetypes.guess_type(target.name)[0] or "application/octet-stream"})
 
