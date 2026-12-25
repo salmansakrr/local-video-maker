@@ -42,13 +42,14 @@ HERE=$(( $(du -sk models | awk '{print $1}') / 1000000 ))
 [ $(( FREE + HERE )) -ge "$NEED" ] || { say "The files need about $NEED GB and only $FREE GB are free. Give the machine a bigger volume and run this again."; exit 1; }
 
 BAD=0
+size() { if [ -f "$1" ]; then echo $(( $(wc -c < "$1") )); else echo 0; fi; }
 get() {  # folder, address, bytes, sha256
   local f="models/$1/${2##*/}"
   mkdir -p "models/$1"
-  if [ "$(stat -c %s "$f" 2>/dev/null)" != "$3" ] || [ ! -f "$f.ok" ]; then
+  if [ "$(size "$f")" != "$3" ] || [ ! -f "$f.ok" ]; then
     say "Getting ${2##*/} ($(( $3 / 1000000 )) MB)"
-    [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt "$3" ] && rm -f "$f"
-    if [ "$(stat -c %s "$f" 2>/dev/null)" != "$3" ]; then
+    [ "$(size "$f")" -gt "$3" ] && rm -f "$f"
+    if [ "$(size "$f")" != "$3" ]; then
       curl -fL --retry 8 --retry-delay 3 -C - --progress-bar -o "$f" "$2" || { say "It broke off. Run this again to go on."; BAD=1; return; }
     fi
     if [ "$(sha256sum < "$f" | cut -c1-64)" = "$4" ]; then touch "$f.ok"; else say "${2##*/} arrived broken and was removed. Run this again."; rm -f "$f"; BAD=1; fi
