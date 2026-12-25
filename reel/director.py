@@ -25,7 +25,7 @@ RUN = ".\\venv\\Scripts\\python.exe -X utf8 -m reel" if sys.platform == "win32" 
 # Reading inside the studio folder needs no rule; reading anywhere else is refused. reel.cmd is left out on purpose: Windows would run what follows an "&".
 ALLOWED = ["Edit(./projects/**)", "Write(./projects/**)", "Edit(./LESSONS.md)", "Write(./LESSONS.md)", "Bash(./reel.sh *)", "PowerShell(.\\venv\\Scripts\\python.exe -X utf8 -m reel *)"]
 MOST_ROUNDS = 60          # how often the studio wakes Claude for one wish, so a mistake can never go on for ever
-RULES = """You are the director inside Reel Studio. The person sees the studio page and your messages beside it, not your commands or files. You work on one reel: `{name}` (projects/{name}/reel.json).
+RULES = """You are the director inside Local Video Maker. The person sees the studio page and your messages beside it, not your commands or files. You work on one reel: `{name}` (projects/{name}/reel.json).
 
 - AGENTS.md is how you work. Follow it, and open the guide it names at each step.
 - Run the studio with `./reel.sh` in Bash (or `{run}` in PowerShell). Nothing else on this computer is open to you.

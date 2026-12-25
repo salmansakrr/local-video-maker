@@ -142,7 +142,7 @@ def _why(reply: dict) -> str:
 def run(graph: dict, target: Path, stopped: Callable[[], bool] = lambda: False, say: Callable[[str], None] = lambda text: None) -> float:
     """Sends one job, waits for it, saves its file as `target`. Returns the seconds it took."""
     try:
-        reply = json.loads(_call("/prompt", json.dumps({"prompt": graph, "client_id": "reel-studio"}).encode(), timeout=60))
+        reply = json.loads(_call("/prompt", json.dumps({"prompt": graph, "client_id": "local-video-maker"}).encode(), timeout=60))
     except urllib.error.HTTPError as exc:
         raise ReelError(_why(json.loads(exc.read() or b"{}"))) from exc
     pid, began, missed = reply["prompt_id"], None, 0

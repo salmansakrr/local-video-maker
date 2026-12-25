@@ -1,13 +1,13 @@
 ---
 name: setup
-description: Installs or repairs Reel Studio on this computer, the program the other reel skills need. Use when the person asks to install or set up Reel Studio, when no studio is found, or when the engine or a model is missing.
+description: Installs or repairs Local Video Maker on this computer, the program the other reel skills need. Use when the person asks to install or set up Local Video Maker, when no studio is found, or when the engine or a model is missing.
 ---
 
-# Set up Reel Studio
+# Set up Local Video Maker
 
 The program comes with this plugin, in `${CLAUDE_PLUGIN_ROOT}`. It is copied to a folder of the person's own, so updates of the plugin never touch their films.
 
-1. **Look first.** If `~/.reel-studio.json` exists, its `home` is the installed studio. Run `python "<home>/install.py" --check` and repair only what is missing.
+1. **Look first.** If `~/.local-video-maker.json` exists, its `home` is the installed studio. Run `python "<home>/install.py" --check` and repair only what is missing.
 2. **Ask the computer.** `python "${CLAUDE_PLUGIN_ROOT}/install.py" --recommend` looks at the card, the memory and the free space, and says which models suit it, their size, and how sure we are. Do not choose from memory; models and advice change. Also check `python --version` (3.10 or newer) and `git --version`.
 3. **Tell the person in plain words and ask once.** What they will be able to do, the download size, which drive (suggest the one with the most room), and how sure it is: "we use this ourselves", "others report it", or "nobody has shown it yet". Do not promise more than that. If they ask why this model and not another, or have a Mac or an AMD card, the answers are in `${CLAUDE_PLUGIN_ROOT}/MODELS.md`. The film model has its own licence: free also for business under 10 million US dollars of yearly revenue (`THIRD_PARTY.md`).
 4. **Install after their yes.** One command. It can take hours on slow internet, so run it in the background. If it stops, the same command carries on where it was.

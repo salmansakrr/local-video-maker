@@ -81,7 +81,7 @@ def fetch(key: str, say: Callable[[str], None] = print, stopped: Callable[[], bo
     failures, told = 0, 0.0
     while (have := _size(half)) < size:
         try:
-            request = urllib.request.Request(models.HF + address, headers={"Range": f"bytes={have}-", "User-Agent": "reel-studio"})
+            request = urllib.request.Request(models.HF + address, headers={"Range": f"bytes={have}-", "User-Agent": "local-video-maker"})
             with urllib.request.urlopen(request, timeout=60) as reply, half.open("ab") as out:
                 if have and reply.status != 206:
                     raise OSError("the server would not continue the download")

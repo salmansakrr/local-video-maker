@@ -1,8 +1,8 @@
-# Reel Studio
+# Local Video Maker
 
 **Your AI writes it, films it, cuts it and watches it back. On your own computer.**
 
-Reel Studio gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, nothing sent to a video website.
+Local Video Maker gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, nothing sent to a video website.
 
 It also comes with the part that took us longest: [AGENTS.md](AGENTS.md) and the [guide](guide/), the lessons from every reel that failed before the good ones. Your AI reads them first.
 
@@ -11,13 +11,13 @@ It also comes with the part that took us longest: [AGENTS.md](AGENTS.md) and the
 ## Start with Claude Code
 
 ```
-claude plugin marketplace add OWNER/REPO
-claude plugin install reel@reel-studio
+claude plugin marketplace add salmansakrr/local-video-maker
+claude plugin install local-video-maker@local-video-maker
 ```
 
 Then open Claude Code and say:
 
-> set up Reel Studio
+> set up Local Video Maker
 
 It looks at your computer, tells you what fits and how big it is, and installs it after your yes. After that:
 
@@ -32,8 +32,8 @@ Or type it on the page itself: `reel open` asks one question, "What should your 
 You need [Python 3.10 or newer](https://www.python.org/downloads/) and, for filming, [Git](https://git-scm.com/downloads).
 
 ```
-git clone https://github.com/OWNER/REPO.git
-cd REPO
+git clone https://github.com/salmansakrr/local-video-maker.git
+cd local-video-maker
 python install.py --recommend
 python install.py --auto
 ```
@@ -59,11 +59,14 @@ No such card? Install the small part, and bring in clips made anywhere with `ree
 - **Same face in every shot.** Pictures are drawn from a master picture of each person.
 - **A first cut in seconds.** It listens to every shot, trims the silence and writes captions in your spelling, at the moment each word is said.
 - **Point at a mistake.** Stop the video anywhere, press "Something is wrong here", say it in your own words. Claude gets that exact picture and fixes that exact moment.
+- **A real editor.** Tracks for film, titles, voices, music and sounds. Drag, trim, split, copy, undo, snap, zoom. Titles and pictures on top, crossings, speed, zooms, colour, fades, mirrored clips, end cards.
+- **Your voice.** Record it on the page while the film plays. The music goes down by itself while you talk.
 - **Cut by words.** Everything said is on the page. Mark the words you do not want and press Delete: picture and voice go with them.
-- **A cutting page that feels like one.** Drag clips, pull their edges, split, undo, drag captions on the picture. Music and sounds play along before anything is rendered.
-- **Captions that light up** word by word, in four styles.
+- **You see it before it is rendered.** Titles, crossings, captions, music and sounds play along at once.
+- **Captions that light up** word by word, in four styles and any colour. Subtitles and a cover picture come out beside the video.
 - **Your own videos too.** Any size, any phone.
 - **It watches the result.** Five stills a second, every word heard, loudness, black or frozen parts, captions over faces.
+- **Do it by hand if you like.** Write your own pictures, shots and tunes on the page. Claude is there when you want it.
 - **It does not give up.** Work waits in line, a stuck shot is restarted, and it goes on after a restart of the computer.
 
 ## What it cannot do

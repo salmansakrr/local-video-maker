@@ -1,10 +1,10 @@
-"""Installs Reel Studio. Needs Python 3.10 or newer. Safe to run again: it carries on where it stopped.
+"""Installs Local Video Maker. Needs Python 3.10 or newer. Safe to run again: it carries on where it stopped.
 
   python install.py --recommend        looks at this computer and says which models suit it. Installs nothing
   python install.py --auto             installs everything it recommends
   python install.py                    only the studio: page, edit, captions, sound, watching (no graphics card needed)
 
-  --to D:/reel-studio                  copy the studio to this folder first and install it there
+  --to D:/local-video-maker            copy the studio to this folder first and install it there
   --models-dir D:/reel-models          keep the big files on another drive
   --engine                             the engine that draws and films (NVIDIA card, Git, about 10 GB)
   --use-engine C:/path/ComfyUI         use a ComfyUI you already have (it needs the ComfyUI-GGUF add-on)
@@ -92,7 +92,7 @@ def link_models() -> None:
     c = settings()
     base = Path(c["models_dir"]).as_posix()
     (Path(c["engine_dir"]) / "extra_model_paths.yaml").write_text(
-        f"reel_studio:\n  base_path: {json.dumps(base)}\n" + "".join(f"  {k}: {v}\n" for k, v in (
+        f"local_video_maker:\n  base_path: {json.dumps(base)}\n" + "".join(f"  {k}: {v}\n" for k, v in (
             ("unet", "unet"), ("diffusion_models", "unet"), ("text_encoders", "text_encoders"), ("vae", "vae"), ("loras", "loras"),
             ("checkpoints", "checkpoints"), ("latent_upscale_models", "latent_upscale_models"))), encoding="utf-8")
 
@@ -137,7 +137,7 @@ def check() -> int:
 
 def remember() -> None:
     """Writes down where the studio lives, so an AI helper finds it from any folder."""
-    (Path.home() / ".reel-studio.json").write_text(json.dumps({"home": str(HERE)}), encoding="utf-8")
+    (Path.home() / ".local-video-maker.json").write_text(json.dumps({"home": str(HERE)}), encoding="utf-8")
 
 
 def main() -> int:
@@ -157,7 +157,7 @@ def main() -> int:
         if version not in models.SETS.get(part, {}):
             ask.error(f"--choose {part}={version}: choose from " + ", ".join(f"{p}={v}" for p, vs in models.SETS.items() for v in vs))
     if sys.version_info < (3, 10):
-        print("Reel Studio needs Python 3.10 or newer.")
+        print("Local Video Maker needs Python 3.10 or newer.")
         return 1
     if a.to and a.to.expanduser().resolve() != HERE:
         target = a.to.expanduser().resolve()

@@ -61,3 +61,14 @@ A small white label (`label`) tells in one second what a line of talk would need
 - `wrong` in the report must be empty. `think_about` needs a look from you.
 
 Then fresh eyes, as in AGENTS.md. Then tell the person honestly what you could not check: the music, the movement, and whether it is funny.
+
+## Everything the edit can hold
+
+All of this can be done on the page by hand, and written in `reel.json` by you. Seconds in `captions`, `in` and `out` are seconds of the filmed take. `[2, 0.5]` as a moment means half a second into clip 2, so it stays with its clip when others move.
+
+- **A clip**: `{"shot": "3", "in": 0.4, "out": 3.1}`. More for it: `"speed"` 0.25 to 4, `"flip": true`, `"zoom": [1, 1.1]`, `"center": [0.5, 0.4]`, `"look"` (`warm`, `bright`, `cold`, `none`), `"volume"`, `"mute": true`, `"fade_in"` and `"fade_out"` in seconds.
+- **The way in** to a clip: `"enter"` is `dissolve`, `black`, `white`, `push` or `zoom`. Leave it out for a clean cut, which is right most of the time.
+- **A still as a clip**: `{"picture": "house", "seconds": 3, "zoom": [1, 1.1]}`.
+- **On top** (`edit.layers`): a title `{"text": "NINE MONTHS LATER", "from": [2, 0.3], "to": [2, 2], "x": 0.5, "y": 0.16, "size": 90, "color": "#ffffff", "back": "#121216"}`, a picture `{"picture": "logo", "w": 0.3, "x": 0.8, "y": 0.1, "from": 0, "to": "end"}`, or another shot over the voice of this one `{"shot": "5", "in": 1, "w": 1, "from": [2, 1], "to": [2, 2.5]}`. `w` is the width; 1 fills the picture. A title is for what nobody says. Keep it off faces and captions.
+- **A recorded voice**: a file in `music` with `"voice": true`, placed with `{"use": "me", "voice": true, "from": 0, "to": [4, 0]}`. The music goes down under it.
+- **The file** (`edit.export`): `{"size": 1080, "file": "best"}`, or `720` and `small`.
