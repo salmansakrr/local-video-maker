@@ -47,8 +47,11 @@ def first_cut(name: str, say: Callable[[str], None] = lambda t: None) -> dict:
         if path is None:
             notes.append(f"Shot {key} has not been filmed.")
             continue
-        say(f"Listening to shot {key}")
+        say(f"Listening to {shot.get('title') or 'shot ' + key}")
         length = seconds_of(path)
+        if shot.get("own"):
+            clips += own_clips(key, path, length)
+            continue
         clip = {"shot": key, "in": .15, "out": round(min(length - .1, 2.6), 2), "zoom": [1.0, 1.05], "center": [.5, .42], "captions": []}
         line = str(shot.get("say", "")).strip()
         if line:
@@ -70,6 +73,22 @@ def first_cut(name: str, say: Callable[[str], None] = lambda t: None) -> dict:
         d["edit"]["clips"] = clips + cards
     change(name, write)
     return {"clips": len(clips), "notes": notes}
+
+
+def own_clips(key: str, path: Path, length: float) -> list[dict]:
+    """Something the person filmed: every stretch of talking becomes a clip, the silence between them is left out."""
+    parts = hear.phrases(hear.words(path))
+    if not parts:
+        return [{"shot": key, "in": 0, "out": round(min(length, 6), 2), "captions": [], "look": "none"}]
+    out, place = [], None
+    for n, p in enumerate(parts):
+        a = max(0, p[0]["from"] - .15, (parts[n - 1][-1]["to"] + p[0]["from"]) / 2 if n else 0)
+        b = min(length, p[-1]["to"] + .28, (p[-1]["to"] + parts[n + 1][0]["from"]) / 2 if n + 1 < len(parts) else length)
+        if b - a < .3:
+            continue
+        place = place or caption_place(path, (a + b) / 2)
+        out.append({"shot": key, "in": round(a, 2), "out": round(b, 2), "captions": hear.lines(p), "caption_y": place, "look": "none", "zoom": [1.0, 1.0] if n % 2 == 0 else [1.12, 1.12], "center": [.5, .4]})
+    return out
 
 
 def seconds_of(path: Path) -> float:
@@ -172,8 +191,11 @@ def font(size: float) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(config.FONT), max(8, round(size)))
 
 
-def caption_layer(text: str, W: int, unit: float, size: float, color: str) -> tuple[np.ndarray, int, int]:
-    """White letters with a soft dark edge. Long lines break in two rather than shrink out of reading size."""
+STYLES = ("plain", "light", "box", "one")          # plain; the spoken word lights up; it sits on a box; one word at a time
+
+
+def caption_layer(text: str, W: int, unit: float, size: float, color: str, style: str = "plain", hot: int = -1, accent: str = "#ffd84d") -> tuple[np.ndarray, int, int]:
+    """White letters with a soft dark edge. Long lines break in two rather than shrink out of reading size. `hot` is the word being said."""
     f, rows, now = font(size * unit), [], ""
     for word in text.split():
         if now and f.getlength(now + " " + word) > W * .88:
@@ -190,10 +212,41 @@ def caption_layer(text: str, W: int, unit: float, size: float, color: str) -> tu
     image = image.filter(ImageFilter.GaussianBlur(9 * unit))
     image.alpha_composite(image)
     pen = ImageDraw.Draw(image)
+    count = 0
     for n, row in enumerate(rows):
-        pen.text((W / 2, pad + step * (n + .5)), row, font=f, fill=color, anchor="mm")
+        x, y = (W - f.getlength(row)) / 2, pad + step * (n + .5)
+        for word in row.split():
+            on, wide = count == hot and style in ("light", "box"), f.getlength(word)
+            if on and style == "box":
+                pen.rounded_rectangle((x - 8 * unit, y - step * .46, x + wide + 8 * unit, y + step * .46), 13 * unit, fill=accent)
+            pen.text((x, y), word, font=f, fill=(readable(accent) if style == "box" else accent) if on else color, anchor="lm")
+            x += f.getlength(word + " ")
+            count += 1
     layer, x, y = crop_empty(image)
     return layer, x, y - image.height // 2
+
+
+def readable(color: str) -> str:
+    """Dark or white letters, whichever can be read on this colour."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return "#121216" if .3 * r + .59 * g + .11 * b > 140 else "#ffffff"
+
+
+def caption_steps(c: dict, W: int, unit: float, style: dict) -> list[tuple]:
+    """Every picture of every caption, with the seconds in the clip it is on screen."""
+    look, size = style.get("style", "plain"), float(c.get("caption_size") or style.get("size", 80))
+    look, color, accent, out = look if look in STYLES else "plain", style.get("color", "#ffffff"), style.get("accent", "#ffd84d"), []
+    for cap in c.get("captions", []):
+        text, a, b = cap[0], float(cap[1]) - c["in"], float(cap[2]) - c["in"]
+        said, when = text.split(), [s - c["in"] for s in hear.starts(cap)]
+        if look == "plain" or not said:
+            out.append((caption_layer(text, W, unit, size, color), a, b, True))
+            continue
+        for n, word in enumerate(said):
+            begin, end = (a if n == 0 else when[n]), (when[n + 1] if n + 1 < len(said) else b)
+            layer = caption_layer(word, W, unit, size * 1.4, accent if n % 2 else color) if look == "one" else caption_layer(text, W, unit, size, color, look, n, accent)
+            out.append((layer, begin, end, n == 0 or look == "one"))
+    return out
 
 
 def label_layer(text: str, unit: float) -> np.ndarray:
@@ -313,8 +366,7 @@ def piece(job: tuple) -> int:
     pipe = subprocess.Popen([hear.FFMPEG, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
                              "-preset", "ultrafast" if draft else "fast", "-crf", "24" if draft else "15", "-pix_fmt", "yuv420p", "-threads", "2", out], stdin=subprocess.PIPE)
     grain = _noise((H, W), c["number"])
-    size = float(style.get("size", 80))
-    caps = [(caption_layer(t, W, unit, float(c.get("caption_size", size)), style.get("color", "#ffffff")), a - c["in"], b - c["in"]) for t, a, b in c.get("captions", [])] if "file" in c else []
+    caps = caption_steps(c, W, unit, style) if "file" in c else []
     label = label_layer(c["label"], unit) if c.get("label") else None
     cy = float(c.get("caption_y") or style.get("y", .73)) * H
     try:
@@ -324,9 +376,9 @@ def piece(job: tuple) -> int:
                 f = cv2.add(f, grain[i % 6], dtype=cv2.CV_8U)
             if label is not None:
                 lay(f, label, (W - label.shape[1]) / 2, H * float(c.get("label_y", .125)) - 24 * unit * (1 - ease(q / .14)), 1)
-            for (layer, x, dy), a, b in caps:
+            for (layer, x, dy), a, b, arrives in caps:
                 if a <= q + .02 < b:
-                    lay(f, layer, x, cy + dy + 14 * unit * (1 - ease((q - a) / .12)))
+                    lay(f, layer, x, cy + dy + (14 * unit * (1 - ease((q - a) / .12)) if arrives else 0))
             pipe.stdin.write(f.tobytes())
     finally:
         pipe.stdin.close()

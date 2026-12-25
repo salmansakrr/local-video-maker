@@ -90,6 +90,14 @@ The plan is one file. [guide/plan.md](guide/plan.md) has every field. The smalle
 - Which model for which computer: `python install.py --recommend`, and [MODELS.md](MODELS.md) for the reasons. Never pick from memory.
 - No graphics card? Writing, editing, captions, sounds and watching all still work. Bring in clips made elsewhere with `reel add`.
 
+## Two ways to be here
+
+**In a terminal**, the person talks to you there. Start work, use `reel wait`, go on.
+
+**Inside the studio page**, they typed into the box beside their film. You see their words, and sometimes a note with a still: "stopped the video at 3.4 seconds". Open that still first; the answer is in it. Start long work with `--later` and end your turn; the studio wakes you when it is ready. The person may be cutting by hand at the same time, so read `reel.json` again right before you change it, change only what you must, and never put back something they took out.
+
+Files the person brings in are shots marked `"own": true`. Do not write words for them or film them again.
+
 ## Fresh eyes
 
 You know the story, so you cannot see what is unclear. Before handing over, give **only** the sheets and the words heard to an AI helper that has not read the script, or start a clean conversation. Ask three things: tell me the story, what did you not understand, where did you get bored. Fix whatever it could not retell. Do not ask it which of two versions is better: ours always preferred the one it saw second.

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import random
+import re
+import subprocess
 from pathlib import Path
 from typing import Callable
 
 from . import config, engine, recipes
-from .project import ReelError, chosen, folder, load, next_file, tries
+from .project import SHAPES, ReelError, change, chosen, folder, load, next_file, tries
 
 REAL = ("Photograph from a real film, live action, cinema camera, real people, natural skin with pores, real fabric, real light and shadow, sharp focus. "
         "No text, no logo.")
@@ -117,6 +119,37 @@ def still(name: str, shot: str, second: float | None, key: str) -> Path:
     target = next_file(name, "pictures", key, ".png")
     target.write_bytes(cv2.imencode(".png", best)[1].tobytes())
     return target
+
+
+def bring_in(name: str, source: Path, title: str) -> dict:
+    """A file somebody dropped on the page. Phone videos come in every size, speed and rotation, so they are made alike first."""
+    from . import hear
+    kind = {".mp4": "shot", ".mov": "shot", ".m4v": "shot", ".webm": "shot", ".mkv": "shot", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture",
+            ".mp3": "music", ".wav": "music", ".flac": "music", ".m4a": "music"}.get(source.suffix.lower())
+    if kind is None:
+        raise ReelError("Bring a video, a picture or a song.")
+    group, where = {"shot": ("shots", "takes"), "picture": ("pictures", "pictures"), "music": ("music", "music")}[kind]
+    base = re.sub(r"[^A-Za-z0-9]+", "_", Path(title).stem).strip("_")[:24] or kind
+    have, key, n = load(name)[group], base, 2
+    while key in have:
+        key, n = f"{base}_{n}", n + 1
+    target = next_file(name, where, key, {"shot": ".mp4", "picture": ".png", "music": ".flac"}[kind])
+    part = target.with_name("_" + target.name)
+    w, h = SHAPES[load(name)["shape"]]
+    how = {"shot": ["-vf", f"fps={recipes.FPS},scale={w}:{h}:force_original_aspect_ratio=increase:flags=bicubic,crop={w}:{h},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"],
+           "picture": ["-frames:v", "1"], "music": ["-ac", "2", "-ar", "48000"]}[kind]
+    silent = []
+    if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
+        sounds = b"Audio:" in subprocess.run([hear.FFMPEG, "-hide_banner", "-i", str(source)], capture_output=True).stderr
+        silent = [] if sounds else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
+    if done.returncode or not part.exists():
+        part.unlink(missing_ok=True)
+        raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])
+    part.replace(target)
+    new = {"title": Path(title).stem[:40], "own": True, "words": "Brought in by the person."}
+    change(name, lambda d: d[group].setdefault(key, new))
+    return {"kind": kind, "id": key}
 
 
 def add_file(name: str, kind: str, key: str, source: Path) -> Path:

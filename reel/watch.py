@@ -103,7 +103,7 @@ def _covered(name: str, path: Path) -> list[str]:
     for c in clips:
         if "file" not in c:
             continue
-        spots = [(f"The caption '{t}'", max(a, c["in"]) / 2 + min(b, c["out"]) / 2, float(c.get("caption_y") or .73) - .025, float(c.get("caption_y") or .73) + .025) for t, a, b in c.get("captions", [])]
+        spots = [(f"The caption '{t}'", max(a, c["in"]) / 2 + min(b, c["out"]) / 2, float(c.get("caption_y") or .73) - .025, float(c.get("caption_y") or .73) + .025) for t, a, b, *_ in c.get("captions", [])]
         if c.get("label"):
             y = float(c.get("label_y", .125))
             spots.append((f"The label '{c['label']}'", c["in"] + .5, y, y + .056))
@@ -125,7 +125,7 @@ def _unheard(name: str, heard: list[dict]) -> list[str]:
     for c in timeline(name, load(name))[0]:
         if "file" not in c or c.get("mute") or not c.get("captions"):
             continue
-        line = " ".join(t for t, _, _ in c["captions"])
+        line = " ".join(k[0] for k in c["captions"])
         there = " ".join(w["word"] for w in heard if w["to"] > c["at"] - .3 and w["from"] < c["at"] + c["frames"] / 24 + .3)
         if hear.match(line, there) < .5:
             out.append(f"'{line}' at {c['at']:.1f} s was not heard clearly. Listen to that shot.")
@@ -160,7 +160,7 @@ def report(path: Path, out: Path, name: str | None = None) -> dict:
         notes.append(f"It is {length:.0f} seconds long. What happens if the weakest shot goes?")
     if name:
         data = load(name)
-        script = " ".join(" ".join(t for t, _, _ in c.get("captions", [])) for c in data["edit"]["clips"] if "shot" in c and not c.get("mute"))
+        script = " ".join(" ".join(k[0] for k in c.get("captions", [])) for c in data["edit"]["clips"] if "shot" in c and not c.get("mute"))
         fit = hear.match(script, " ".join(w["word"] for w in heard))
         if fit < .85:
             wrong.append(f"Only {fit:.0%} of the captions match what is heard. Compare them line by line.")

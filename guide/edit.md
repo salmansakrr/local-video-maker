@@ -6,6 +6,7 @@
 
 - Begin a clip a fifth of a second before the voice. Leave a quarter of a second after it. In a fast argument, leave even earlier.
 - The breath after the biggest line is part of the joke. Give it room, once.
+- Footage the person brought in: the first cut has already left the silences out and zoomed every second clip a little, so the jumps look meant. Then cut what does not earn its place: false starts, repeats, "so basically".
 - No fades between shots. A clean cut feels faster and hides more.
 - A slow push in (`"zoom": [1, 1.08]`) keeps a still shot alive. Use it on a third of the shots, not on all.
 - A cut that jumps between two pictures of the same size looks like a mistake. Zoom one of them in (`[1.2, 1.2]`), or put a detail between them.
@@ -18,6 +19,8 @@
 - Never show a punchline before it is spoken.
 - Never over a mouth, never over the thing the joke is about. The studio keeps them under the chin; it does not know which object is the joke, so look, and set `caption_y` yourself.
 - CAPITALS only for a shout.
+- A caption is `[text, from, to]`, and may end with the second each word starts. The first cut writes those. If you change the words, leave that list out.
+- `edit.caption` sets the style for the whole film: `{"style": "light", "accent": "#ffd84d", "size": 80}`. `plain` for drama and dry jokes; `light` (the spoken word changes colour) or `box` (it sits on a colour) for talk and advice; `one` (one big word at a time) only for fast talk. Never mix two styles in one film.
 
 ## Labels
 

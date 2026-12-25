@@ -8,8 +8,8 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, computer, config, engine, jobs, make, models, project
-from .effects import SOUNDS, VOICES
+from . import __version__, computer, config, director, engine, get, jobs, make, models, project
+from .effects import SOUNDS, SR, VOICES
 from .project import ReelError
 
 log = logging.getLogger("reel.server")
@@ -62,17 +62,43 @@ async def state(request):
         try:
             d = project.load(n)
             out.append({"name": n, "title": d.get("title", n), "shots": len(d["shots"]), "filmed": sum(bool(project.tries(n, "takes", k)) for k in d["shots"] if project.ID.fullmatch(k)),
-                        "done": bool(project.tries(n, "cut", "reel"))})
+                        "done": bool(project.tries(n, "cut", "reel")), "changed": (project.folder(n) / "reel.json").stat().st_mtime, "claude": director.public(n)["state"] == "thinking"})
         except ReelError as exc:
             out.append({"name": n, "title": n, "error": str(exc), "shots": 0, "filmed": 0, "done": False})
     return web.json_response({"version": __version__, "home": str(config.HOME), "projects": str(config.PROJECTS), "reels": out, "paused": line.paused,
-                              "jobs": line.all[-60:], "now": jobs.now(line), "sounds": list(SOUNDS), "voices": list(VOICES)})
+                              "jobs": line.all[-60:], "now": jobs.now(line), "getting": get.line.brief(), "sounds": list(SOUNDS), "voices": list(VOICES)})
 
 
 async def health(request):
     import asyncio
     up = await asyncio.to_thread(engine.alive)
     return web.json_response({"engine": up, "installed": engine.installed(), "address": config.load()["engine_url"]})
+
+
+async def downloads(request):
+    """Every version of every model: what it needs, what is here, what is coming."""
+    import asyncio
+    files, use = await asyncio.to_thread(get.line.files), config.load()["use"]
+    sets = {part: [{"id": k, "name": v["name"], "files": v["files"], "gb": models.size_gb(part, k), "use": use.get(part) == k} for k, v in versions.items()] for part, versions in models.SETS.items()}
+    return web.json_response({"files": files, "sets": sets, "note": get.line.note, "folder": config.load()["models_dir"]})
+
+
+async def want(request):
+    """Get a version, stop getting, or use one that is here."""
+    body = await request.json()
+    if body.get("stop"):
+        get.line.stop()
+        return web.json_response({"stopped": True})
+    part, choice = str(body.get("part", "")), str(body.get("choice", ""))
+    if choice not in models.SETS.get(part, {}):
+        raise ReelError("There is no such model.")
+    if body.get("use"):
+        if not all(get.present(k) for k in models.SETS[part][choice]["files"]):
+            raise ReelError("That version is not complete yet.")
+        config.save(use={**config.load()["use"], part: choice})
+    else:
+        get.line.want(part, choice)
+    return web.json_response({"ok": True})
 
 
 async def this_computer(request):
@@ -149,6 +175,66 @@ async def close(request):
     return web.json_response({"closed": True})
 
 
+async def claude(request):
+    import asyncio
+    return web.json_response(await asyncio.to_thread(director.who, "again" in request.query))
+
+
+async def talk(request):
+    """What was said, and whether Claude is here at all."""
+    import asyncio
+    name = request.match_info["name"]
+    project.load(name)
+    return web.json_response({**director.public(name), "claude": await asyncio.to_thread(director.who)})
+
+
+async def say(request):
+    import asyncio
+    body = await request.json()
+    moment = body.get("moment") if isinstance(body.get("moment"), dict) else None
+    await asyncio.to_thread(director.send, request.match_info["name"], str(body.get("text", "")), moment)
+    return web.json_response(director.public(request.match_info["name"]))
+
+
+async def hush(request):
+    import asyncio
+    await asyncio.to_thread(director.stop, request.match_info["name"])
+    return web.json_response(director.public(request.match_info["name"]))
+
+
+async def bring(request):
+    """A file dropped on the page. It is written to disk as it comes, so a long video does not fill the memory."""
+    import asyncio
+    import uuid
+    name, title = request.match_info["name"], Path(request.query.get("file", "")).name
+    project.load(name)
+    incoming = project.folder(name) / f"_in_{uuid.uuid4().hex}{Path(title).suffix.lower()[:6]}"
+    try:
+        with incoming.open("wb") as out:
+            async for block in request.content.iter_chunked(1 << 20):
+                await asyncio.to_thread(out.write, block)
+        return web.json_response(await asyncio.to_thread(make.bring_in, name, incoming, title))
+    finally:
+        incoming.unlink(missing_ok=True)
+
+
+async def tone(request):
+    """One of the studio's own sounds, so the page can play it."""
+    import asyncio
+    import io
+    import wave
+
+    import numpy as np
+    make_it = SOUNDS.get(request.match_info["sound"])
+    if make_it is None:
+        raise web.HTTPNotFound()
+    x, box = await asyncio.to_thread(make_it), io.BytesIO()
+    with wave.open(box, "wb") as w:
+        w.setparams((1, 2, SR, 0, "NONE", ""))
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return web.Response(body=box.getvalue(), content_type="audio/wav", headers={"Cache-Control": "max-age=86400"})
+
+
 async def file(request):
     name, path = request.match_info["name"], request.match_info["path"]
     root = project.folder(name).resolve()
@@ -160,9 +246,10 @@ async def file(request):
 
 def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
-    app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
+    app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
+                    web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app
 
 
@@ -170,6 +257,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     config.PROJECTS.mkdir(parents=True, exist_ok=True)
+    line.after = director.finished
     line.begin()
     web.run_app(build(), host="127.0.0.1", port=config.PORT, print=lambda *_: log.info("The studio is open at %s", config.URL))
 

@@ -97,8 +97,31 @@ def place(script: str, heard: list[dict], voice: list[tuple[float, float]]) -> l
     return out
 
 
+def starts(caption: list) -> list[float]:
+    """When each word of a caption is said. Without listening again, longer words simply get more time."""
+    text, a, b, *known = caption
+    said = text.split()
+    if known and len(known[0]) == len(said):
+        return known[0]
+    out, total = [], sum(len(w) + 1 for w in said) or 1
+    for n in range(len(said)):
+        out.append(a + (b - a) * sum(len(w) + 1 for w in said[:n]) / total)
+    return out
+
+
+def phrases(heard: list[dict], pause: float = .65) -> list[list[dict]]:
+    """Speech cut where the person stops talking: each part becomes one clip, and the silence between them is gone."""
+    out: list[list[dict]] = []
+    for w in heard:
+        if out and w["from"] - out[-1][-1]["to"] < pause:
+            out[-1].append(w)
+        else:
+            out.append([w])
+    return out
+
+
 def lines(placed: list[dict], most: int = 18) -> list[list]:
-    """Groups words into short captions: [text, from, to]. A caption never runs on past the end of a sentence."""
+    """Groups words into short captions: [text, from, to, when each word starts]. A caption never runs on past the end of a sentence."""
     sentences, out = [[]], []
     for w in placed:
         sentences[-1].append(w)
@@ -115,7 +138,7 @@ def lines(placed: list[dict], most: int = 18) -> list[list]:
                 now = []
         if now:
             out.append(now)
-    caps = [[" ".join(x["word"] for x in c), round(c[0]["from"], 2), round(c[-1]["to"], 2)] for c in out]
+    caps = [[" ".join(x["word"] for x in c), round(c[0]["from"], 2), round(c[-1]["to"], 2), [round(x["from"], 2) for x in c]] for c in out]
     for n, c in enumerate(caps):          # stay until the next one, or a moment longer than the voice
         c[2] = round(caps[n + 1][1] if n + 1 < len(caps) and caps[n + 1][1] - c[2] < .5 else c[2] + .3, 2)
     return caps

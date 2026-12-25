@@ -19,15 +19,13 @@ import json
 import shutil
 import subprocess
 import sys
-import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from reel import computer, config, models          # noqa: E402  (they need nothing installed)
+from reel import computer, config, get as get_file, models          # noqa: E402  (they need nothing installed)
 
 TORCH = "https://download.pytorch.org/whl/cu130"
 COMFY = "v0.47.0"          # the version these recipes were tested with
@@ -92,45 +90,6 @@ def link_models() -> None:
             ("checkpoints", "checkpoints"), ("latent_upscale_models", "latent_upscale_models"))), encoding="utf-8")
 
 
-def fetch(folder: str, url: str, size: int) -> None:
-    root = Path(settings()["models_dir"])
-    final, part = root / folder / url.rsplit("/", 1)[1], root / "partial" / url.rsplit("/", 1)[1]
-    if final.exists() and final.stat().st_size == size:
-        print(f"  {final.name} is here")
-        return
-    final.parent.mkdir(parents=True, exist_ok=True)
-    part.parent.mkdir(parents=True, exist_ok=True)
-    have = part.stat().st_size if part.exists() else 0
-    free = shutil.disk_usage(root).free
-    if free < size - have + 2e9:
-        raise RuntimeError(f"{final.name} needs {(size - have) / 1e9:.0f} GB and {root} has {free / 1e9:.0f} GB free. Use --models-dir with a bigger drive.")
-    failures, told = 0, 0.0
-    while (have := part.stat().st_size if part.exists() else 0) < size:
-        try:
-            request = urllib.request.Request(url, headers={"Range": f"bytes={have}-", "User-Agent": "reel-studio"})
-            with urllib.request.urlopen(request, timeout=60) as reply, part.open("ab") as out:
-                if have and reply.status != 206:
-                    raise OSError("the server would not continue the download")
-                while block := reply.read(1 << 20):
-                    out.write(block)
-                    have += len(block)
-                    if time.time() - told > 15:
-                        told = time.time()
-                        print(f"  {final.name}  {have / 1e9:.1f} of {size / 1e9:.1f} GB", flush=True)
-            failures = 0
-        except (urllib.error.URLError, OSError) as exc:
-            failures += 1
-            if failures > 20:
-                raise RuntimeError(f"{final.name} could not be downloaded: {exc}") from exc
-            print(f"  The connection dropped ({exc}); trying again", flush=True)
-            time.sleep(min(60, 5 * failures))
-    if part.stat().st_size != size:
-        part.unlink()
-        raise RuntimeError(f"{final.name} arrived with the wrong size. Run this again.")
-    part.replace(final)
-    print(f"  {final.name} is here")
-
-
 def advice() -> tuple[dict, dict]:
     here = computer.look(Path(settings()["models_dir"]))
     return here, models.advise(here)
@@ -149,10 +108,7 @@ def wanted(parts: list[str], choose: dict) -> dict:
     return out
 
 
-def present(key: str) -> bool:
-    folder, _, size = models.FILES[key]
-    path = Path(settings()["models_dir"]) / folder / models.filename(key)
-    return path.exists() and path.stat().st_size == size
+present = get_file.present
 
 
 def check() -> int:
@@ -235,8 +191,7 @@ def main() -> int:
         for part, version in get.items():
             print(f"Getting {models.SETS[part][version]['name']} ({models.size_gb(part, version):.0f} GB)")
             for key in models.SETS[part][version]["files"]:
-                folder, address, size = models.FILES[key]
-                fetch(folder, models.HF + address, size)
+                get_file.fetch(key, lambda text: print(text, flush=True))
     except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
         print(f"\nStopped: {exc}\nRun the same command again to carry on.")
         return 1

@@ -132,6 +132,8 @@ def problems(name: str, data: dict) -> list[str]:
         if len(p.get("from", [])) > 3:
             out.append(f"Picture {key} is drawn from more than three pictures. Three is the most.")
     for key, s in shots.items():
+        if s.get("own"):          # filmed by the person: nothing to check
+            continue
         if s.get("picture") and s["picture"] not in pictures:
             out.append(f"Shot {key} opens on picture {s['picture']}, which does not exist.")
         if not str(s.get("words", "")).strip():

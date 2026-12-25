@@ -23,6 +23,10 @@ It looks at your computer, tells you what fits and how big it is, and installs i
 
 > make me a reel about a man who finds out his plant has been texting his mother
 
+Or type it on the page itself: `reel open` asks one question, "What should your film be about?", and your own Claude does the rest beside the film while you watch.
+
+**Only want to edit your own videos?** Drop them on the page. It cuts the silences, writes the captions and lets you cut the film by its words. That part needs no graphics card and no AI account.
+
 ## Start by hand, or with another AI
 
 You need [Python 3.10 or newer](https://www.python.org/downloads/) and, for filming, [Git](https://git-scm.com/downloads).
@@ -43,7 +47,7 @@ Then `.\reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this fo
 | Edit, caption, add sound, check videos | any recent computer, about 1 GB |
 | Draw pictures and film shots as well | an NVIDIA card with 8 GB or more, 32 GB of RAM, and 50 to 90 GB of disk |
 
-**Not sure what to get?** `python install.py --recommend` looks at your computer and tells you which models suit it. The whole table is in [MODELS.md](MODELS.md).
+**Not sure what to get?** Open "This computer" on the page, or run `python install.py --recommend`. Both look at your computer and tell you which models suit it; the page downloads them and shows how far it is. The whole table is in [MODELS.md](MODELS.md).
 
 We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot five to seven. On smaller cards we go by what other people measured. Mac, AMD and Linux are untested. If you try one, tell us what happened.
 
@@ -54,7 +58,11 @@ No such card? Install the small part, and bring in clips made anywhere with `ree
 - **One plan per film.** `reel.json` holds the story, pictures, shots and edit. You and your AI change the same file.
 - **Same face in every shot.** Pictures are drawn from a master picture of each person.
 - **A first cut in seconds.** It listens to every shot, trims the silence and writes captions in your spelling, at the moment each word is said.
-- **A cutting page.** Trim, move and caption with the result playing beside it, before anything is rendered.
+- **Point at a mistake.** Stop the video anywhere, press "Something is wrong here", say it in your own words. Claude gets that exact picture and fixes that exact moment.
+- **Cut by words.** Everything said is on the page. Mark the words you do not want and press Delete: picture and voice go with them.
+- **A cutting page that feels like one.** Drag clips, pull their edges, split, undo, drag captions on the picture. Music and sounds play along before anything is rendered.
+- **Captions that light up** word by word, in four styles.
+- **Your own videos too.** Any size, any phone.
 - **It watches the result.** Five stills a second, every word heard, loudness, black or frozen parts, captions over faces.
 - **It does not give up.** Work waits in line, a stuck shot is restarted, and it goes on after a restart of the computer.
 

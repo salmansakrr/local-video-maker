@@ -3,7 +3,10 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parents[1]
@@ -13,7 +16,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import edit, effects, hear, jobs, make, models, project, recipes, watch          # noqa: E402
+from reel import director, edit, effects, get, hear, jobs, make, models, project, recipes, watch          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -31,6 +34,123 @@ def take(name: str, shot: str, seconds: float = 2, tone: bool = True) -> Path:
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size=272x480:rate=24:duration={seconds}",
                     "-f", "lavfi", "-i", sound, "-shortest", "-pix_fmt", "yuv420p", str(out)], check=True)
     return out
+
+
+class Own(unittest.TestCase):
+    """Things people bring in themselves."""
+    def test_silence_is_cut_and_every_clip_keeps_its_words(self):
+        said = [{"word": w, "from": a, "to": a + .3} for w, a in (("Hello", 1), ("there.", 1.4), ("Next", 5), ("part.", 5.4))]
+        with_clip = unittest.mock.patch.object(hear, "words", return_value=said)
+        with with_clip, unittest.mock.patch.object(edit, "caption_place", return_value=.73):
+            clips = edit.own_clips("me", Path("x.mp4"), 8)
+        self.assertEqual([" ".join(k[0] for k in c["captions"]) for c in clips], ["Hello there.", "Next part."])
+        self.assertLess(sum(c["out"] - c["in"] for c in clips), 2.8)
+        self.assertLessEqual(clips[0]["out"], clips[1]["in"])
+
+    def test_a_video_of_any_size_becomes_a_shot(self):
+        name = project.create("brought")
+        source = Path(tempfile.mkdtemp()) / "holiday.MOV"
+        source.write_bytes(take(name, "seed", 1).read_bytes())
+        got = make.bring_in(name, source, "Holiday 1.MOV")
+        self.assertEqual(got, {"kind": "shot", "id": "Holiday_1"})
+        video = cv2.VideoCapture(str(project.tries(name, "takes", "Holiday_1")[0]))
+        self.assertEqual((video.get(3), video.get(4)), project.SHAPES["tall"])
+        self.assertEqual(project.problems(name, project.load(name)), [])
+        with self.assertRaises(ReelError):
+            make.bring_in(name, source.with_suffix(".exe"), "x.exe")
+
+    def test_a_note_cannot_look_outside_the_reel(self):
+        name = project.create("notes")
+        take(name, "a", 1)
+        self.assertTrue(director.still_at(name, {"at": .5, "file": "takes/a_1.mp4"}).exists())
+        for bad in ("../notes/reel.json", "C:/Windows/win.ini", "reel.json"):
+            with self.assertRaises(ReelError):
+                director.still_at(name, {"at": .5, "file": bad})
+
+
+class Captions(unittest.TestCase):
+    def test_each_word_lights_up_in_turn(self):
+        clip = {"in": 1.0, "captions": [["one two three", 1.5, 3.0, [1.5, 2.0, 2.5]]]}
+        steps = edit.caption_steps(clip, 540, .5, {"style": "box"})
+        self.assertEqual([(round(a, 2), round(b, 2)) for _, a, b, _ in steps], [(.5, 1.0), (1.0, 1.5), (1.5, 2.0)])
+        self.assertEqual(len(edit.caption_steps(clip, 540, .5, {})), 1)
+
+    def test_words_nobody_timed_still_share_the_caption(self):
+        when = hear.starts(["changed by hand now", 2.0, 4.0, [2.0, 2.5]])
+        self.assertEqual((len(when), when[0]), (4, 2.0))
+        self.assertTrue(all(a < b < 4 for a, b in zip(when, when[1:])))
+
+
+class Getting(unittest.TestCase):
+    """Downloads, against a small server of our own."""
+    DATA = bytes(range(256)) * 12000
+
+    def setUp(self):
+        import http.server
+        data, asked = self.DATA, []
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                begin = int(self.headers["Range"].split("=")[1].split("-")[0])
+                asked.append(begin)
+                self.send_response(206)
+                self.end_headers()
+                self.wfile.write(data[begin:])
+
+            def log_message(self, *a):
+                pass
+        self.asked, self.server = asked, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.root = Path(tempfile.mkdtemp())
+        for p in (unittest.mock.patch.object(get, "root", lambda: self.root), unittest.mock.patch.object(models, "HF", f"http://127.0.0.1:{self.server.server_port}/"),
+                  unittest.mock.patch.dict(models.FILES, {"small": ("vae", "x/small.bin", len(data)), "wrong": ("vae", "x/wrong.bin", len(data) - 5)})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.server.shutdown)
+
+    def test_it_goes_on_where_it_stopped(self):
+        get.part("small").parent.mkdir(parents=True)
+        get.part("small").write_bytes(self.DATA[:1000])
+        os.utime(get.part("small"), (1, 1))
+        get.fetch("small", lambda t: None)
+        self.assertEqual(self.asked, [1000])
+        self.assertEqual(get.place("small").read_bytes(), self.DATA)
+        self.assertTrue(get.present("small"))
+
+    def test_two_downloads_never_write_one_file(self):
+        get.part("small").parent.mkdir(parents=True)
+        get.part("small").write_bytes(b"somebody else is writing this")
+        with self.assertRaises(RuntimeError):
+            get.fetch("small", lambda t: None)
+        self.assertTrue(get.moving("small"))
+
+    def test_a_file_of_the_wrong_size_is_never_used(self):
+        with self.assertRaises(RuntimeError):
+            get.fetch("wrong", lambda t: None)
+        self.assertFalse(get.present("wrong"))
+
+
+class Claude(unittest.TestCase):
+    def test_claude_is_woken_once_and_only_when_nothing_is_left(self):
+        name = project.create("wake")
+        t = director.talk(name)
+        t.update(wants=True, messages=[{"who": "you", "text": "go", "at": 1}])
+        done = {"reel": name, "kind": "draw", "item": "a", "state": "done", "result": "a_1.png", "note": "", "ended": 5}
+        with unittest.mock.patch.object(director, "_turn") as turn:
+            director.finished(name, [done, {**done, "item": "b", "state": "waiting"}])
+            turn.assert_not_called()
+            director.finished(name, [done])
+            director.finished(name, [done])
+            for _ in range(50):
+                if turn.called:
+                    break
+                time.sleep(.01)
+            self.assertEqual(turn.call_count, 1)
+            self.assertIn("a_1.png", turn.call_args[0][1])
+
+    def test_claude_gets_only_the_studio(self):
+        for rule in director.ALLOWED:
+            self.assertTrue(rule in ("Read", "Glob", "Grep") or "projects" in rule or "LESSONS" in rule or "reel." in rule, rule)
 
 
 class Plan(unittest.TestCase):

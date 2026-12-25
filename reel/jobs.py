@@ -51,6 +51,7 @@ class Jobs:
         self.all: list[dict] = []
         self.wake = threading.Condition()
         self.paused = False
+        self.after = None          # called after every job, so Claude can be woken
 
     def begin(self) -> None:
         try:
@@ -115,13 +116,18 @@ class Jobs:
             except Exception as exc:
                 log.error("%s", traceback.format_exc())
                 job["state"], job["note"] = "failed", f"Something unexpected went wrong ({type(exc).__name__}: {exc}). Details are in studio.log."
-            job["took"] = round(time.time() - job["began"])
+            job["took"], job["ended"] = round(time.time() - job["began"]), time.time()
             with self.wake:
                 self._save()
                 if job["state"] == "done":
                     known, key = times(), f"{job['kind']}:{size(job['reel'], job['kind'], job['item'])}"
                     known[key] = [*known.get(key, []), job["took"]][-9:]
                     TIMES.write_text(json.dumps(known), encoding="utf-8")
+            try:          # whatever goes wrong here, the line must go on
+                if self.after:
+                    self.after(job["reel"], list(self.all))
+            except Exception:
+                log.error("%s", traceback.format_exc())
 
     def _do(self, job: dict):
         name, item = job["reel"], job["item"]
