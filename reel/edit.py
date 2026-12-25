@@ -654,6 +654,7 @@ def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t
     sound = mix(name, data, clips, total)
     jobs = [(c, W, H, str(here), str(work / f"{c['number']:03d}.mp4"), data["edit"].get("caption", {}), draft, top, small) for c in clips]
     done = 0
+    say(f"Making {len(clips)} clips")
     with ProcessPoolExecutor(max(1, min(4, (os.cpu_count() or 4) // 3))) as pool:
         for _ in pool.map(piece, sorted(jobs, key=lambda j: -j[0]["frames"])):
             done += 1

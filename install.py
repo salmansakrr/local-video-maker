@@ -82,7 +82,7 @@ def engine() -> None:
     run(py, "-m", "pip", "install", "-q", "--upgrade", "pip")
     print("  PyTorch comes next: about 2 GB, and nothing is shown while it downloads.", flush=True)
     run(py, "-m", "pip", "install", "-q", *PYTORCH, "--index-url", TORCH, "--extra-index-url", "https://pypi.org/simple")          # their small helpers are only on PyPI
-    run(py, "-m", "pip", "install", "-q", "-r", folder / "requirements.txt", "gguf")
+    run(py, "-m", "pip", "install", "-q", "-r", folder / "requirements.txt", "gguf==0.19.0", *(["triton-windows==3.9.0.post30"] if sys.platform == "win32" else ["triton"]))
     settings(engine_dir=str(folder))
     link_models()
 
