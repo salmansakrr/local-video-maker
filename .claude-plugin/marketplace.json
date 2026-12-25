@@ -1,0 +1,8 @@
+{
+  "name": "reel-studio",
+  "owner": { "name": "Reel Studio" },
+  "description": "The AI film studio that runs on your own computer.",
+  "plugins": [
+    { "name": "reel", "source": "./", "description": "Makes finished short films on your own computer, from idea to final cut." }
+  ]
+}

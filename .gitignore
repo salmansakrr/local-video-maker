@@ -1,0 +1,10 @@
+venv/
+engine/
+models/
+projects/
+watched/
+config.json
+queue.json
+*.log
+__pycache__/
+*.part

@@ -1,0 +1,153 @@
+"""A reel is one folder with one file, reel.json, that a person or Claude can read and change.
+
+    projects/<name>/reel.json      the whole plan: idea, pictures, shots, music, edit
+                    pictures/      <picture>_<n>.png     every drawing that was tried
+                    takes/         <shot>_<n>.mp4        every filming of every shot
+                    music/         <piece>_<n>.flac
+                    cut/           the finished video and what the check saw
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+from pathlib import Path
+
+from . import config
+
+SHAPES = {"tall": (1080, 1920), "wide": (1920, 1080), "square": (1080, 1080)}
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,59}")
+ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_]{0,39}")
+FOLDERS = ("pictures", "takes", "music", "cut")
+_lock = threading.RLock()
+
+
+class ReelError(Exception):
+    """A problem worth showing to the person, already in plain words."""
+
+
+def slug(text: str) -> str:
+    out = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60].strip("-")
+    if not out:
+        raise ReelError("Give the reel a name with letters or numbers in it.")
+    return out
+
+
+def folder(name: str) -> Path:
+    if not NAME.fullmatch(name):
+        raise ReelError(f"'{name}' is not a reel name.")
+    return config.PROJECTS / name
+
+
+def create(title: str, shape: str = "tall") -> str:
+    if shape not in SHAPES:
+        raise ReelError(f"The shape is one of: {', '.join(SHAPES)}.")
+    name = slug(title)
+    here = folder(name)
+    if (here / "reel.json").exists():
+        raise ReelError(f"There is already a reel called {name}.")
+    for f in FOLDERS:
+        (here / f).mkdir(parents=True, exist_ok=True)
+    save(name, {"title": title, "shape": shape, "idea": {"hook": "", "story": "", "feeling": "", "point": ""},
+                "look": "", "avoid": "", "pictures": {}, "shots": {}, "music": {}, "edit": {"clips": [], "sounds": [], "music": []}})
+    return name
+
+
+def load(name: str) -> dict:
+    try:
+        data = json.loads((folder(name) / "reel.json").read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ReelError(f"There is no reel called {name}.") from exc
+    except json.JSONDecodeError as exc:
+        raise ReelError(f"reel.json of {name} has a typing mistake on line {exc.lineno}: {exc.msg}.") from exc
+    for key, empty in (("pictures", {}), ("shots", {}), ("music", {}), ("edit", {})):
+        data.setdefault(key, empty)
+    for key in ("clips", "sounds", "music"):
+        data["edit"].setdefault(key, [])
+    return data
+
+
+def save(name: str, data: dict) -> None:
+    path = folder(name) / "reel.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _lock:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+
+def change(name: str, edit) -> dict:
+    """Reads, changes and writes in one step, so a render that ends never overwrites what somebody just typed."""
+    with _lock:
+        data = load(name)
+        edit(data)
+        save(name, data)
+        return data
+
+
+def names() -> list[str]:
+    if not config.PROJECTS.exists():
+        return []
+    found = [p for p in config.PROJECTS.iterdir() if (p / "reel.json").is_file() and NAME.fullmatch(p.name)]
+    return [p.name for p in sorted(found, key=lambda p: -(p / "reel.json").stat().st_mtime)]
+
+
+# ---- files ----
+def tries(name: str, kind: str, item: str) -> list[Path]:
+    """Every version of a picture, take or piece of music, oldest first."""
+    if not ID.fullmatch(item):
+        raise ReelError(f"'{item}' cannot be used as a name. Use letters, numbers and _.")
+    found = [p for p in (folder(name) / kind).glob(f"{item}_*.*") if re.fullmatch(re.escape(item) + r"_\d+", p.stem)]
+    return sorted(found, key=lambda p: int(p.stem.rsplit("_", 1)[1]))
+
+
+def next_file(name: str, kind: str, item: str, suffix: str) -> Path:
+    have = tries(name, kind, item)
+    n = int(have[-1].stem.rsplit("_", 1)[1]) + 1 if have else 1
+    (folder(name) / kind).mkdir(parents=True, exist_ok=True)
+    return folder(name) / kind / f"{item}_{n}{suffix}"
+
+
+def chosen(name: str, kind: str, item: str, pick: int | None = None) -> Path | None:
+    """The version in use: the picked one, else the newest."""
+    have = tries(name, kind, item)
+    if pick:
+        return next((p for p in have if p.stem == f"{item}_{pick}"), None)
+    return have[-1] if have else None
+
+
+# ---- checking the plan before anything slow starts ----
+def problems(name: str, data: dict) -> list[str]:
+    out = []
+    pictures, shots = data["pictures"], data["shots"]
+    for key in [*pictures, *shots, *data["music"]]:
+        if not ID.fullmatch(key):
+            out.append(f"'{key}' cannot be used as a name. Use letters, numbers and _.")
+    for key, p in pictures.items():
+        if not str(p.get("words", "")).strip() and not (ID.fullmatch(key) and tries(name, "pictures", key)):
+            out.append(f"Picture {key} has no words.")
+        for other in p.get("from", []):
+            if other not in pictures:
+                out.append(f"Picture {key} is drawn from {other}, which does not exist.")
+        if len(p.get("from", [])) > 3:
+            out.append(f"Picture {key} is drawn from more than three pictures. Three is the most.")
+    for key, s in shots.items():
+        if s.get("picture") and s["picture"] not in pictures:
+            out.append(f"Shot {key} opens on picture {s['picture']}, which does not exist.")
+        if not str(s.get("words", "")).strip():
+            out.append(f"Shot {key} has no words.")
+        seconds = s.get("seconds", 4)
+        if seconds not in (2, 3, 4, 5, 6):
+            out.append(f"Shot {key} is {seconds} seconds. A shot is 2 to 6 whole seconds.")
+        elif len(str(s.get("say", "")).split()) / 2.5 + .5 > seconds:
+            out.append(f"Shot {key} has {len(s['say'].split())} spoken words in {seconds} seconds. That does not fit; about 2.5 words a second do.")
+        if s.get("say") and s["say"].strip(' ."!?') not in s.get("words", ""):
+            out.append(f"Shot {key}: the line in 'say' is not in 'words'. The actor only speaks what is in quotes in 'words'.")
+    for n, c in enumerate(data["edit"]["clips"], 1):
+        if "card" in c:
+            continue
+        if c.get("shot") not in shots:
+            out.append(f"Clip {n} uses shot {c.get('shot')}, which does not exist.")
+        elif c.get("out") is not None and c.get("out", 0) <= c.get("in", 0):
+            out.append(f"Clip {n} ends before it starts.")
+    return out

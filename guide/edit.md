@@ -1,0 +1,60 @@
+# The edit
+
+`reel firstcut NAME` finds where each voice really starts and ends, trims to that, and writes captions in your spelling. That is a correct edit. Now make it a good one.
+
+## Rhythm
+
+- Begin a clip a fifth of a second before the voice. Leave a quarter of a second after it. In a fast argument, leave even earlier.
+- The breath after the biggest line is part of the joke. Give it room, once.
+- No fades between shots. A clean cut feels faster and hides more.
+- A slow push in (`"zoom": [1, 1.08]`) keeps a still shot alive. Use it on a third of the shots, not on all.
+- A cut that jumps between two pictures of the same size looks like a mistake. Zoom one of them in (`[1.2, 1.2]`), or put a detail between them.
+- Same face in two shots running: change the size.
+
+## Captions
+
+- Every spoken word, correctly spelled, on screen exactly while it is said. Most people watch without sound.
+- One to four words at a time, up to about 24 letters. Never one lonely word left over.
+- Never show a punchline before it is spoken.
+- Never over a mouth, never over the thing the joke is about. The studio keeps them under the chin; it does not know which object is the joke, so look, and set `caption_y` yourself.
+- CAPITALS only for a shout.
+
+## Labels
+
+A small white label (`label`) tells in one second what a line of talk would need five for: "LAST CHRISTMAS", "THE LANDLORD", "9 MONTHS LATER". At most three in a reel.
+
+## Sound
+
+- **Voices first.** The studio brings them to one level. Nothing else may play over the first word of the first line.
+- **Music** about 28 below full scale (`-28`), lower under talk; the studio also lowers it whenever someone speaks. Music that tells people to laugh kills the joke. Stop it dead for the punchline: silence is the strongest sound you have.
+- Made music often begins with one to three seconds of almost nothing. Use `skip`.
+- **Sounds** where something touches something: thud, click, ring, ding, bells, buzz. `whoosh`, `boom` and `riser` for a change of place or a reveal. One good one beats six.
+- Noise the model added between words: `"quiet": [[1.8, 2.3]]`. A whole shot: `"mute": true`.
+- A narrator, a letter being read, or a thing that talks: film a person saying it (`voice_only`), then lay the voice over another picture with `edit.voices`.
+- `"voice": "phone"` and `"voice": "tape"` turn a clean voice into a call or an old recording.
+
+## Colour
+
+`look` is `warm`, `bright`, `cold` or `none`. One for the whole reel, unless the change of place is the point: dark amber to plain daylight is itself a turn. Phones in the sun lose dark scenes, so lift them.
+
+## The end
+
+- The strongest last picture is the first one, changed.
+- An end card only when there is something to find: 2.5 to 3 seconds, four short lines, one colour, the address as a button. For entertainment leave it out and end on the line. A hard end makes people watch again.
+
+## The finished file
+
+1080 x 1920, 24 pictures a second, loudness around -14 LUFS, peak below -1. `reel cut` does this. No watermark.
+
+## Watching
+
+`reel watch NAME` makes sheets with five stills a second. Open **every** sheet, read **every** word it heard, and go through it like someone who paid for it:
+
+- The first second: would you stop?
+- Each cut: is the clip gone before the fault, does the line begin at once?
+- Each caption: spelling, place, and is it there while the mouth moves?
+- Edges: heads and faces cut in half.
+- Things the script promised: are they really in it, in the final file, not in a take?
+- `wrong` in the report must be empty. `think_about` needs a look from you.
+
+Then fresh eyes, as in AGENTS.md. Then tell the person honestly what you could not check: the music, the movement, and whether it is funny.

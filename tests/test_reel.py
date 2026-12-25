@@ -1,0 +1,130 @@
+"""Fast checks that need no graphics card and no models:  python -m unittest"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HOME = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HOME))
+os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
+
+import cv2          # noqa: E402
+import numpy as np          # noqa: E402
+
+from reel import edit, effects, hear, jobs, make, project, recipes, watch          # noqa: E402
+from reel.project import ReelError          # noqa: E402
+
+
+def take(name: str, shot: str, seconds: float = 2, tone: bool = True) -> Path:
+    """A small real video with a beep in it."""
+    import subprocess
+
+    import imageio_ffmpeg
+    out = project.next_file(name, "takes", shot, ".mp4")
+    sound = f"sine=frequency=300:duration={seconds}" if tone else f"anullsrc=duration={seconds}"
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size=272x480:rate=24:duration={seconds}",
+                    "-f", "lavfi", "-i", sound, "-shortest", "-pix_fmt", "yuv420p", str(out)], check=True)
+    return out
+
+
+class Plan(unittest.TestCase):
+    def test_the_example_in_the_guide_has_no_problems(self):
+        text = (HOME / "AGENTS.md").read_text(encoding="utf-8")
+        data = json.loads(text.split("```json", 1)[1].split("```", 1)[0])
+        self.assertEqual(project.problems(project.create("guide example"), data), [])
+
+    def test_mistakes_are_found_before_filming(self):
+        name = project.create("mistakes")
+        data = project.load(name)
+        data["shots"] = {"1": {"picture": "nobody", "words": "She waits.", "say": "Hello.", "seconds": 9}}
+        found = " ".join(project.problems(name, data))
+        for part in ("does not exist", "2 to 6", "not in 'words'"):
+            self.assertIn(part, found)
+
+    def test_names_cannot_leave_the_folder(self):
+        for bad in ("../x", "a/b", "", "C:\\x"):
+            with self.assertRaises(ReelError):
+                project.folder(bad)
+            with self.assertRaises(ReelError):
+                project.tries("mistakes", "takes", bad)
+
+    def test_a_new_try_never_replaces_an_old_one(self):
+        name = project.create("tries")
+        for n in (1, 2, 10):
+            (project.folder(name) / "takes" / f"a_{n}.mp4").write_bytes(b"x")
+        self.assertEqual(project.next_file(name, "takes", "a", ".mp4").name, "a_11.mp4")
+        self.assertEqual(project.chosen(name, "takes", "a").name, "a_10.mp4")
+        self.assertEqual(project.chosen(name, "takes", "a", 2).name, "a_2.mp4")
+
+    def test_pictures_are_drawn_after_the_ones_they_need(self):
+        name = project.create("order")
+        project.change(name, lambda d: d.update(pictures={"b": {"words": "x", "from": ["a"]}, "a": {"words": "x"}}))
+        self.assertEqual(make.missing(name, "pictures"), ["a", "b"])
+        project.change(name, lambda d: d["pictures"]["a"].update({"from": ["b"]}))
+        with self.assertRaises(ReelError):
+            make.missing(name, "pictures")
+
+
+class Recipes(unittest.TestCase):
+    def test_every_wire_goes_to_a_box_that_exists(self):
+        graphs = [recipes.picture("x", ["a.png", "b.png"], 1, "tall", "t"), recipes.film("x", "y", 4, "tall", 1, "m.gguf", "t", "a.png", "b.png"),
+                  recipes.film("x", "y", 4, "wide", 1, "m.gguf", "t"), recipes.music("x", 30, 90, "C major", 1, "t")]
+        for g in graphs:
+            for box in g.values():
+                for value in box["inputs"].values():
+                    if isinstance(value, list):
+                        self.assertIn(value[0], g)
+
+
+class Edit(unittest.TestCase):
+    def test_a_whole_edit_is_made(self):
+        name = project.create("cut")
+        take(name, "a"), take(name, "b", tone=False)
+        def plan(d):
+            d["shots"] = {k: {"words": "x", "seconds": 2} for k in "ab"}
+            d["edit"] = {"clips": [{"shot": "a", "in": .5, "out": 1.5, "captions": [["Hello there", .6, 1.4]], "label": "NOW", "zoom": [1, 1.1]},
+                                   {"shot": "b", "in": 0, "out": 1, "mute": True}, {"card": {"lines": ["The end"], "button": "ok"}, "seconds": 1}],
+                         "sounds": [{"play": s, "at": [2, 0]} for s in effects.SOUNDS], "music": []}
+        project.change(name, plan)
+        out = edit.render(name, draft=True)
+        video = cv2.VideoCapture(str(out))
+        self.assertAlmostEqual(video.get(cv2.CAP_PROP_FRAME_COUNT), 72, delta=1)
+        self.assertAlmostEqual(video.get(cv2.CAP_PROP_FRAME_HEIGHT) / video.get(cv2.CAP_PROP_FRAME_WIDTH), 16 / 9, delta=.02)
+
+    def test_moments_follow_the_clips(self):
+        clips = [{"at": 0, "frames": 24}, {"at": 1, "frames": 48}]
+        self.assertAlmostEqual(edit.moment([2, -.15], clips, 3), .85)
+        self.assertEqual(edit.moment("end", clips, 3), 3)
+        with self.assertRaises(ReelError):
+            edit.moment([9, 0], clips, 3)
+
+    def test_a_still_is_kept_as_a_picture(self):
+        name = project.create("still")
+        take(name, "a")
+        project.change(name, lambda d: d.update(shots={"a": {"words": "x"}}))
+        last, first = make.still(name, "a", None, "go"), make.still(name, "a", 0, "go")
+        self.assertEqual([last.name, first.name], ["go_1.png", "go_2.png"])
+        self.assertGreater(np.abs(cv2.imread(str(last)).astype(int) - cv2.imread(str(first))).mean(), 1)
+
+
+class Hearing(unittest.TestCase):
+    def test_spelling_does_not_matter_when_comparing(self):
+        self.assertGreater(hear.match("WHO IS MAKING MY CALLS?!", "who is making my calls"), .95)
+        self.assertLess(hear.match("Cookies!", ""), .5)
+
+
+class Jobs(unittest.TestCase):
+    def test_the_same_work_is_not_put_in_line_twice(self):
+        line = jobs.Jobs()
+        line.pause(True)
+        name = project.create("line")
+        first, again = line.add(name, "film", "a"), line.add(name, "film", "a")
+        self.assertEqual(first["id"], again["id"])
+        line.stop(first["id"], "")
+        self.assertEqual(first["state"], "stopped")
+
+
+if __name__ == "__main__":
+    unittest.main()

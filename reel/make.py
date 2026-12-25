@@ -1,0 +1,121 @@
+"""Draws, films and plays what reel.json asks for. Each result is a new numbered file; nothing is ever overwritten."""
+from __future__ import annotations
+
+import random
+from pathlib import Path
+from typing import Callable
+
+from . import engine, recipes
+from .project import ReelError, chosen, folder, load, next_file, tries
+
+REAL = ("Photograph from a real film, live action, cinema camera, real people, natural skin with pores, real fabric, real light and shadow, sharp focus. "
+        "No text, no logo.")
+
+
+def missing(name: str, kind: str) -> list[str]:
+    """What still has no file, in an order that works: a picture comes after the pictures it is drawn from."""
+    data = load(name)
+    if kind != "pictures":
+        where = "takes" if kind == "shots" else kind
+        return [k for k in data[kind] if not tries(name, where, k)]
+    todo, out = [k for k in data["pictures"] if not tries(name, "pictures", k)], []
+    while todo:
+        ready = [k for k in todo if not any(o in todo for o in data["pictures"][k].get("from", []))]
+        if not ready:
+            raise ReelError("These pictures are drawn from each other in a circle: " + ", ".join(todo))
+        out += ready
+        todo = [k for k in todo if k not in ready]
+    return out
+
+
+def _seed(item: dict, name: str, kind: str, key: str) -> int:
+    """The seed in the plan for the first try, a fresh one after that, so asking again really gives something new."""
+    return int(item["seed"]) if item.get("seed") is not None and not tries(name, kind, key) else random.randint(1, 2**31)
+
+
+def draw(name: str, key: str, **how) -> Path:
+    data = load(name)
+    if key not in data["pictures"]:
+        raise ReelError(f"There is no picture called {key} in reel.json.")
+    p, refs = data["pictures"][key], []
+    if not str(p.get("words", "")).strip():
+        raise ReelError(f"Picture {key} has no words.")
+    for other in p.get("from", []):
+        path = chosen(name, "pictures", other, data["pictures"].get(other, {}).get("pick"))
+        if path is None:
+            raise ReelError(f"Draw picture {other} first: {key} is drawn from it.")
+        refs.append(path)
+    engine.start()
+    style = data.get("picture_style") or REAL
+    graph = recipes.picture(f"{p['words'].strip()} {style}", [engine.upload(r) for r in refs], _seed(p, name, "pictures", key), data["shape"], f"{name}_{key}")
+    target = next_file(name, "pictures", key, ".png")
+    engine.run(graph, target, **how)
+    return target
+
+
+def film(name: str, key: str, **how) -> Path:
+    data = load(name)
+    if key not in data["shots"]:
+        raise ReelError(f"There is no shot called {key} in reel.json.")
+    s, held = data["shots"][key], {}
+    for role, field in (("start", "picture"), ("end", "end_picture")):
+        if s.get(field):
+            path = chosen(name, "pictures", s[field], data["pictures"].get(s[field], {}).get("pick"))
+            if path is None:
+                raise ReelError(f"Draw picture {s[field]} first: shot {key} needs it.")
+            held[role] = path
+    engine.start()
+    model = engine.film_model()
+    words = " ".join(x.strip() for x in (data.get("look", ""), s["words"]) if x.strip())
+    avoid = ", ".join(x for x in (s.get("avoid", ""), data.get("avoid", ""), recipes.ALWAYS_AVOID) if x)
+    graph = recipes.film(words, avoid, int(s.get("seconds", 4)), data["shape"], _seed(s, name, "takes", key), model, f"{name}_{key}",
+                         **{role: engine.upload(path) for role, path in held.items()})
+    target = next_file(name, "takes", key, ".mp4")
+    engine.run(graph, target, **how)
+    return target
+
+
+def play(name: str, key: str, **how) -> Path:
+    data = load(name)
+    if key not in data["music"]:
+        raise ReelError(f"There is no music called {key} in reel.json.")
+    m = data["music"][key]
+    engine.start()
+    graph = recipes.music(m["words"], float(m.get("seconds", 30)), int(m.get("bpm", 90)), m.get("key", "C major"), _seed(m, name, "music", key), f"{name}_{key}")
+    target = next_file(name, "music", key, ".flac")
+    engine.run(graph, target, **how)
+    return target
+
+
+def still(name: str, shot: str, second: float | None, key: str) -> Path:
+    """Saves one still of a take as a picture, the last one if no second is given: the next shot can go on from there."""
+    import cv2
+    data = load(name)
+    path = chosen(name, "takes", shot, data["shots"].get(shot, {}).get("take"))
+    if path is None:
+        raise ReelError(f"Shot {shot} has not been filmed yet.")
+    video, best = cv2.VideoCapture(str(path)), None
+    stop = None if second is None else max(0, round(second * recipes.FPS))
+    n = 0
+    while stop is None or n <= stop:
+        ok, frame = video.read()
+        if not ok:
+            break
+        best, n = frame, n + 1
+    video.release()
+    if best is None:
+        raise ReelError(f"The take of shot {shot} could not be read.")
+    target = next_file(name, "pictures", key, ".png")
+    target.write_bytes(cv2.imencode(".png", best)[1].tobytes())
+    return target
+
+
+def add_file(name: str, kind: str, key: str, source: Path) -> Path:
+    """Brings in something you already have: a photo, a filmed clip, a song you own."""
+    allowed = {"pictures": {".png", ".jpg", ".jpeg", ".webp"}, "takes": {".mp4"}, "music": {".flac", ".wav", ".mp3"}}[kind]
+    if source.suffix.lower() not in allowed:
+        raise ReelError(f"That kind of file cannot be used here. Use {', '.join(sorted(allowed))}.")
+    folder(name)
+    target = next_file(name, kind, key, source.suffix.lower())
+    target.write_bytes(source.read_bytes())
+    return target

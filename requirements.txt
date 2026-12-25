@@ -1,0 +1,7 @@
+aiohttp>=3.10,<4
+faster-whisper>=1.1,<2
+imageio-ffmpeg>=0.6,<1
+numpy>=1.26,<3
+opencv-python-headless>=4.10,<5
+pillow>=11
+scipy>=1.13,<2

@@ -1,0 +1,68 @@
+# Reel Studio
+
+**Your AI writes it, films it, cuts it and watches it back. On your own computer.**
+
+Reel Studio gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, nothing sent to a video website.
+
+It also comes with the part that took us longest: [AGENTS.md](AGENTS.md) and the [guide](guide/), the lessons from every reel that failed before the good ones. Your AI reads them first.
+
+![The cutting page](docs/edit.png)
+
+## Start with Claude Code
+
+```
+claude plugin marketplace add OWNER/REPO
+claude plugin install reel@reel-studio
+```
+
+Then open Claude Code and say:
+
+> set up Reel Studio
+
+It looks at your computer, tells you what fits and how big it is, and installs it after your yes. After that:
+
+> make me a reel about a man who finds out his plant has been texting his mother
+
+## Start by hand, or with another AI
+
+You need [Python 3.10 or newer](https://www.python.org/downloads/) and, for filming, [Git](https://git-scm.com/downloads).
+
+```
+git clone https://github.com/OWNER/REPO.git
+cd REPO
+python install.py --engine --models all
+```
+
+Then `reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this folder. Most look for `AGENTS.md` by themselves; if yours does not, tell it to read that file first.
+
+## What it needs
+
+| You want to | You need |
+|---|---|
+| Edit, caption, add sound, check videos | any recent computer, about 1 GB |
+| Draw pictures and film shots as well | an NVIDIA card and about 75 GB of disk |
+
+We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot five to seven. Smaller cards, Mac and Linux are untested. If you try one, tell us what happened.
+
+No such card? Install the small part, and bring in clips made anywhere with `reel add`.
+
+## What is inside
+
+- **One plan per film.** `reel.json` holds the story, pictures, shots and edit. You and your AI change the same file.
+- **Same face in every shot.** Pictures are drawn from a master picture of each person.
+- **A first cut in seconds.** It listens to every shot, trims the silence and writes captions in your spelling, at the moment each word is said.
+- **A cutting page.** Trim, move and caption with the result playing beside it, before anything is rendered.
+- **It watches the result.** Five stills a second, every word heard, loudness, black or frozen parts, captions over faces.
+- **It does not give up.** Work waits in line, a stuck shot is restarted, and it goes on after a restart of the computer.
+
+## What it cannot do
+
+It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
+
+## Fair use
+
+Do not copy a real person's face or voice without their permission. Do not present invented people as real customers. Say it is made with AI where your app or your law asks for it.
+
+## Licence
+
+Our code and guide: [MIT](LICENSE). The models and tools it downloads have their own terms, listed in [THIRD_PARTY.md](THIRD_PARTY.md). The film model is free also for business under 10 million US dollars of yearly revenue.

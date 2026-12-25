@@ -1,0 +1,9 @@
+{
+  "name": "reel",
+  "displayName": "Reel Studio",
+  "version": "0.1.0",
+  "description": "Makes finished short films on your own computer: idea, pictures, talking shots, captions, sound and music, and watches the result before you do.",
+  "author": { "name": "Reel Studio" },
+  "license": "MIT",
+  "keywords": ["video", "reels", "shorts", "film", "captions", "local", "comfyui"]
+}
