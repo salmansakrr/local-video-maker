@@ -13,11 +13,11 @@ function askPrice(q, name) {
     q.unknown ? el('p', { class: 'warn' }, `fal gave no price for ${q.unknown} of them. Those are not sent until they have one.`) : '',
     el('p', { class: over ? 'warn' : 'soft' }, `${dollars(q.spent)} of your ${dollars(q.limit)} for this month is used.${over ? ' This goes over it, so the last ones will not be sent. You can raise the limit under This computer.' : ''}`),
     el('p', { class: 'soft' }, 'The words and the pictures go to fal.ai. The bill comes from fal; a shot that turns out wrong is charged too.'),
-    el('div', { class: 'row' }, btn('Pay and make it', go({ pay: true }), 'main'), btn('Make it here, free', go({ with: 'here' })), btn('Not now', () => box.close(), 'plain')));
+    el('div', { class: 'row' }, btn('Pay and make it', go({ pay: q.code }), 'main'), btn('Make it here, free', go({ with: 'here' })), btn('Not now', () => box.close(), 'plain')));
   box.classList.add('price'); const shut = box.onclose; box.onclose = () => { shut(); if (S.asks?.[name]) { delete S.asks[name]; api(`/reels/${name}/no`, {}).catch(() => { }); } };
 }
 /* starts work; when it would cost money the studio answers with a question instead */
-async function send_(name, body) { const d = await api(`/reels/${name}/work`, body); if (d.ask) askPrice(d.ask, name); else if (!d.jobs.length) toast('Everything is already there.'); poll(); return d; }
+async function send_(name, body) { const d = await api(`/reels/${name}/work`, body); if (d.ask) askPrice(d.ask, name); else if (!d.jobs.length) toast('Everything is already there or being made.'); poll(); return d; }
 /* Claude wanted to use a paid model: the person decides */
 const claudeAsks = () => { const [name, q] = Object.entries(S.asks || {})[0] || []; if (q && !document.querySelector('dialog[open]')) askPrice(q, name); };
 

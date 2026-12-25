@@ -90,17 +90,18 @@ class Jobs:
             threading.Thread(target=self._work, args=(lane,), daemon=True).start()
 
     def _save(self) -> None:
-        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient", "away", "pay") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
+        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient", "away", "pay", "most") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
 
-    def add(self, reel: str, kind: str, item: str = "", patient: bool = False, away: bool = False, pay: str = "") -> dict:
+    def add(self, reel: str, kind: str, item: str = "", patient: bool = False, away: bool = False, pay: str = "", most: float | None = None) -> dict:
         if kind not in KINDS:
             raise ReelError(f"There is no job called {kind}.")
         with self.wake:
-            same = next((j for j in self.all if j["state"] == "waiting" and (j["reel"], j["kind"], j["item"], j.get("pay", "")) == (reel, kind, item, pay)), None)
+            open_ = ("waiting", "working", "stopping") if pay else ("waiting",)          # what is being paid for is never ordered a second time meanwhile
+            same = next((j for j in self.all if j["state"] in open_ and (j["reel"], j["kind"], j["item"], bool(j.get("pay"))) == (reel, kind, item, bool(pay))), None)
             if same:
                 same["away"] = bool(same.get("away")) and away
                 return same
-            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": max(time.time(), max((j["asked"] for j in self.all), default=0) + 1e-5), "result": None, "patient": patient, "away": away, "pay": pay}
+            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": max(time.time(), max((j["asked"] for j in self.all), default=0) + 1e-5), "result": None, "patient": patient, "away": away, "pay": pay, "most": most}
             self.all = [j for j in self.all if j["state"] in ("waiting", "working")] + [j for j in self.all if j["state"] not in ("waiting", "working")][-80:] + [job]
             self._save()
             self.wake.notify_all()
@@ -147,7 +148,7 @@ class Jobs:
                 job["result"] = self._do(job)
                 job["state"], job["note"] = "done", ""
             except ReelError as exc:
-                again = job["state"] != "stopping" and job["tries"] < TRIES and any(t in str(exc) for t in TEMPORARY)
+                again = job["state"] != "stopping" and not job.get("pay") and job["tries"] < TRIES and any(t in str(exc) for t in TEMPORARY)
                 job["state"], job["note"] = ("stopped" if job["state"] == "stopping" else "waiting" if again else "failed"), str(exc)
             except Exception as exc:
                 log.error("%s", traceback.format_exc())
@@ -171,7 +172,7 @@ class Jobs:
         how = {"say": lambda text: job.update(note=text), "stopped": lambda: job["state"] == "stopping"}
         kind = job["kind"]
         if kind in CARD:
-            return {"draw": make.draw, "film": make.film, "music": make.play}[kind](name, item, pay=job.get("pay", ""), job=job["id"], **how).name
+            return {"draw": make.draw, "film": make.film, "music": make.play}[kind](name, item, pay=job.get("pay", ""), job=job["id"], most=job.get("most"), **how).name
         if kind == "firstcut":
             return edit.first_cut(name, how["say"])
         if kind in ("cut", "draft"):

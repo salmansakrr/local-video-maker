@@ -92,7 +92,7 @@ The plan is one file. [guide/plan.md](guide/plan.md) has every field. The smalle
 - Do not download large files without saying which, from where and how big, and getting a yes.
 - Which model for which computer: `python install.py --recommend`, and [MODELS.md](MODELS.md) for the reasons. Never pick from memory.
 - No graphics card? Writing, editing, captions, sounds and watching all still work. To film, the person can rent a card, use a paid model with their own key, or bring in clips with `reel add`. See [guide/paid.md](guide/paid.md).
-- **Never spend their money on your own.** If a command answers `needs_ok`, nothing was started. Tell the person the price in one sentence. Only after their yes to that price, run it again with `--pay`, or with `--with here` to make it on this computer for nothing. A yes to one price is not a yes to the next. Never read, ask for or print a key.
+- **Never spend their money on your own.** If a command answers `needs_ok`, nothing was started. Tell the person the price in one sentence. Only after their yes to that price, run it again with `--pay` and the code that came with it, or with `--with here` to make it on this computer for nothing. A yes to one price is not a yes to the next. Never read, ask for or print a key.
 
 ## Two ways to be here
 

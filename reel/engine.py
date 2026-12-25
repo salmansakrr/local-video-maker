@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
-import re
 import subprocess
 import sys
 import time
@@ -47,10 +47,17 @@ def _call(path: str, data: bytes | None = None, kind: str = "application/json", 
         return reply.read()
 
 
+def _at_home(url: str) -> bool:
+    try:
+        return ipaddress.ip_address(urllib.parse.urlparse(url).hostname or "").is_private
+    except ValueError:
+        return False
+
+
 def connect(url: str, password: str) -> dict:
     """Tries an engine on another computer. Providers protect it in two ways (a password for the browser's sign-in, or a token), so both are tried; what works is kept."""
     ways = [""] if not password else ["Basic " + base64.b64encode(f"reel:{password}".encode()).decode(), "Bearer " + password]
-    if password and not url.startswith("https://") and away(url) and not re.match(r"http://(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", url):
+    if password and not url.startswith("https://") and away(url) and not _at_home(url):
         raise ReelError("This address begins with http://, so the password could be read on its way. Use the https:// address your provider shows.")
     refused = False
     for login in ways:
@@ -61,6 +68,8 @@ def connect(url: str, password: str) -> dict:
             refused = refused or exc.code in (301, 302, 303, 307, 401, 403)
             continue
         except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if not state(info)["answers"]:
             continue
         keys.put("engine", {"url": url, "login": login} if login else None)
         config.save(engine_url=url)
@@ -76,14 +85,18 @@ def state(info: dict | None = None) -> dict:
             info = json.loads(_call("/system_stats", timeout=10))
         except (OSError, ValueError):
             return {"answers": False, "away": away()}
-    card, ready = (info.get("devices") or [{}])[0], {}
+    try:
+        card, ready = (info.get("devices") or [{}])[0], {}
+        name, gb = str(card.get("name", "")).removeprefix("cuda:0 ").split(" : ")[0][:80], round(float(card.get("vram_total", 0)) / 2**30)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):          # something answers, but it is not an engine
+        return {"answers": False, "away": away()}
     for part in ("film", "pictures", "music"):
         try:
             files(part)
             ready[part] = True
-        except ReelError:
+        except (ReelError, AttributeError, IndexError, KeyError, TypeError, ValueError, OSError):
             ready[part] = False
-    return {"answers": True, "away": away(), "card": str(card.get("name", "")).removeprefix("cuda:0 ").split(" : ")[0], "gb": round(card.get("vram_total", 0) / 2**30), "ready": ready}
+    return {"answers": True, "away": away(), "card": name, "gb": gb, "ready": ready}
 
 
 def alive() -> bool:

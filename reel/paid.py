@@ -9,10 +9,12 @@ Any model on fal can be used: its own description says which settings it has, an
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import math
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -335,9 +337,22 @@ def _drop(job: str) -> None:
         _keep([b for b in _book() if b["job"] != job])
 
 
-def _sent(job: str, about: str) -> dict | None:
-    """One this job already sent, or a finished one for the same shot that could not be brought back."""
-    return next((b for b in reversed(_book()) if (b["job"] == job and b["state"] == "sent") or (about and b["state"] == "ready" and b.get("about") == about)), None)
+def _sent(job: str, about: str, id_: str) -> dict | None:
+    """One this job already ordered, or a finished one for the same shot that could not be brought back."""
+    book = _book()
+    mine_ = next((b for b in reversed(book) if b["job"] == job), None)
+    if mine_ and mine_["state"] not in ("sent", "ready"):          # it was ordered, and we do not know more: never order it again by itself
+        if mine_["state"] == "sending":
+            _note(job, state="unsure")
+        raise ReelError("The studio stopped while this was at fal, so it was not ordered again. Look at fal.ai what became of it, then press it again if you still want it.")
+    return mine_ or next((b for b in reversed(book) if about and b["state"] == "ready" and (b.get("about"), b.get("model")) == (about, id_)), None)
+
+
+def _missed(job: str, for_good: bool) -> None:
+    """A finished one that did not arrive. It is fetched again next time, but not for ever."""
+    with _lock:
+        n = next((b.get("missed", 0) for b in reversed(_book()) if b["job"] == job), 0) + 1
+        _note(job, missed=n, state="failed" if for_good or n >= 3 else "ready")
 
 
 # ---- sending and bringing back ----
@@ -367,28 +382,56 @@ def _find(result, part: str) -> str:
     raise ReelError("The paid model finished without a file. It may still be charged; fal's own list of requests shows it.")
 
 
+def _public(url: str) -> None:
+    """A finished file comes from the open internet, never from this computer or the home network."""
+    if SAFE[1:] and url.startswith(SAFE[1:]):          # only the tests
+        return
+    try:
+        if not url.startswith("https://"):
+            raise ValueError
+        host = urllib.parse.urlparse(url).hostname or ""
+        if not all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)):
+            raise ValueError
+    except (OSError, ValueError):
+        raise ReelError("fal gave an address the studio does not open, so the file was not fetched.") from None
+
+
+class _Follow(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _public(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_get = urllib.request.build_opener(_Follow).open
+
+
 def _fetch(url: str, target: Path) -> None:
     if url.startswith("data:"):
         target.write_bytes(base64.b64decode(url.partition(",")[2]))
         return
     size = 0
+    _public(url)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "local-video-maker"}), timeout=120) as reply, target.open("wb") as out:
+        with _get(urllib.request.Request(url, headers={"User-Agent": "local-video-maker"}), timeout=120) as reply, target.open("wb") as out:
             while (piece := reply.read(1 << 18)):
                 size += len(piece)
                 if size > BIGGEST:
                     raise ReelError("The finished file was far bigger than it should be.")
                 out.write(piece)
+    except urllib.error.HTTPError as exc:
+        error = ReelError("fal no longer has the finished file.")
+        error.status = exc.code
+        raise error from None
     except OSError as exc:
         raise ReelError("The finished file could not be saved. Press it again: the studio fetches it without paying twice.") from exc
 
 
-def make(job: str, id_: str, part: str, payload: Callable[[], dict], target: Path, about: str = "", known: str = "", stopped: Callable[[], bool] = lambda: False, say: Callable[[str], None] = lambda text: None, wait: float = 4) -> Path:
-    """Sends one request, or picks up the one this job already sent, and brings the raw file back as `target`."""
+def make(job: str, id_: str, part: str, payload: Callable[[], dict], target: Path, finish: Callable[[Path], Path], most: float | None, about: str = "", known: str = "", stopped: Callable[[], bool] = lambda: False, say: Callable[[str], None] = lambda text: None, wait: float = 4) -> Path:
+    """Sends one request, or picks up the one this job already sent, brings the file back and hands it to `finish`. `most` is the price the person said yes to."""
     known = model(part, known or id_)
     if known is None:
         raise ReelError("This model is not in your list any more. Choose one under This computer.")
-    open_ = _sent(job, about)
+    open_ = _sent(job, about, id_)
     job = open_["job"] if open_ else job
     if open_ is None:
         say("Sending it")
@@ -396,13 +439,15 @@ def make(job: str, id_: str, part: str, payload: Callable[[], dict], target: Pat
         cost = price(id_, body, known)
         if cost is None:
             raise ReelError(f"fal does not say what {known['name']} costs for this, so nothing was sent. Add it again under This computer with a price of your own to use it.")
+        if most is None or cost > most * 1.1 + .01:          # the plan or the price changed after the yes
+            raise ReelError(f"This would cost ${cost:.2f} now" + (f", and you said yes to ${most:.2f}" if most else "") + ". Nothing was sent. Press it again to see the new price.")
         if stopped():
             raise ReelError("Stopped.")
         _reserve(job, model=id_, name=known["name"], about=about, cost=cost)
         try:
             got = _ask(QUEUE + id_, body)
         except ReelError as exc:
-            if getattr(exc, "status", 0):          # fal said no: nothing was begun
+            if 400 <= getattr(exc, "status", 0) < 500 and exc.status != 408:          # fal said no: nothing was begun
                 _drop(job)
             else:
                 _note(job, state="unsure")
@@ -445,18 +490,24 @@ def make(job: str, id_: str, part: str, payload: Callable[[], dict], target: Pat
         _note(job, state="failed")          # kept in the sum: some models charge for a try
         raise
     raw = target.with_name("_" + target.stem + ".part")
-    at = _find(result, part)
     _note(job, state="ready")
-    _fetch(at, raw)
+    try:
+        _fetch(_find(result, part), raw)
+        made = finish(raw)
+    except (ReelError, OSError, ValueError) as exc:
+        _missed(job, 400 <= getattr(exc, "status", 0) < 500)
+        raise
+    finally:
+        raw.unlink(missing_ok=True)
     _note(job, state="done")
-    return raw
+    return made
 
 
 # ---- what it would cost, before anybody says yes ----
 def quote(jobs: list[tuple[str, str, dict, str]]) -> dict:
     """`jobs` are (kind, item, its part of the plan, model). The same model with the same length is asked only once."""
-    total, unknown, names, seen = 0.0, 0, {}, {}
-    for kind, _, item, id_ in jobs:
+    total, unknown, names, seen, each = 0.0, 0, {}, {}, {}
+    for kind, name, item, id_ in jobs:
         m = model(KINDS[kind], id_)
         with_picture = bool(item.get("picture") if kind == "film" else item.get("from"))
         long = float(item.get("seconds", 4 if kind == "film" else 30)) if kind != "draw" else None
@@ -466,18 +517,18 @@ def quote(jobs: list[tuple[str, str, dict, str]]) -> dict:
             use = id_ if with_picture else m.get("text") or id_
             seen[key] = price(use, build(use, "A person looks at us and says one short sentence.", seconds=long, start=at if with_picture and kind == "film" else "", refs=[at] * max(1, len(item.get("from", []))) if with_picture and kind == "draw" else [], size=mine()["size"]), m)
         names[m["name"]] = names.get(m["name"], 0) + 1
+        each[kind, name] = seen[key]
         if seen[key] is None:
             unknown += 1
         else:
             total += seen[key]
-    return {"cost": round(total, 2), "unknown": unknown, "models": names, "count": len(jobs), "spent": spent(), "limit": mine()["limit"]}
+    return {"cost": round(total, 2), "unknown": unknown, "models": names, "each": each, "count": len(jobs), "spent": spent(), "limit": mine()["limit"]}
 
 
 def picture(raw: Path, target: Path) -> Path:
     import cv2
     import numpy as np
     image = cv2.imdecode(np.frombuffer(raw.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-    raw.unlink(missing_ok=True)
     if image is None:
         raise ReelError("The paid model gave back something that is not a picture.")
     target.write_bytes(cv2.imencode(".png", image)[1].tobytes())

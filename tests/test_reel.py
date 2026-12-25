@@ -651,12 +651,12 @@ class Money(unittest.TestCase):
         project.change(name, lambda d: (d["pictures"].update(man={"words": "A man."}, two={"words": "The same man.", "from": ["man"]}), d["music"].update(t={"words": "piano", "seconds": 20})))
         still, tune = paid.MODELS["pictures"][1]["id"], paid.MODELS["music"][0]["id"]
         for key in ("man", "two"):
-            path = make.draw(name, key, pay=still, job=key)
+            path = make.draw(name, key, pay=still, job=key, most=1)
             self.assertEqual(cv2.imread(str(path)).shape, (160, 90, 3))
-        path = make.film(name, "a", pay=self.model, job="1")
+        path = make.film(name, "a", pay=self.model, job="1", most=1)
         self.assertGreater(edit.seconds_of(path), 4)
         self.assertGreater(len(hear.sound(path, 16000)), 1000)          # there is always a sound track
-        self.assertEqual(make.play(name, "t", pay=tune, job="t").suffix, ".flac")
+        self.assertEqual(make.play(name, "t", pay=tune, job="t", most=1).suffix, ".flac")
         first, second, shot, music = self.fal.sent
         self.assertNotIn("image_urls", first)
         self.assertEqual(len(second["image_urls"]), 1)
@@ -674,7 +674,7 @@ class Money(unittest.TestCase):
 
         def one(n):
             try:
-                make.film(name, "a", pay=self.model, job=str(n))
+                make.film(name, "a", pay=self.model, job=str(n), most=1)
             except ReelError as exc:
                 wrong.append(str(exc))
         import threading
@@ -691,38 +691,76 @@ class Money(unittest.TestCase):
         self.fal.slow = 10**6
         halt = []
         with self.assertRaises(ZeroDivisionError):          # the studio dies while fal is at work
-            paid.make("j1", self.model, "film", lambda: paid.build(self.model, "x", seconds=4), self.box / "a_1.mp4", f"{name}/a", say=lambda t: 1 / 0 if t == "working" else halt.append(t), wait=0)
+            paid.make("j1", self.model, "film", lambda: paid.build(self.model, "x", seconds=4), self.box / "a_1.mp4", lambda raw: raw, 1, f"{name}/a", say=lambda t: 1 / 0 if t == "working" else halt.append(t), wait=0)
         self.fal.slow = 1
-        make.film(name, "a", pay=self.model, job="j1")
+        make.film(name, "a", pay=self.model, job="j1", most=1)
         self.assertEqual((len(self.fal.sent), paid.spent()), (1, .5))
 
     def test_a_file_that_did_not_arrive_is_fetched_not_paid_again(self):
         keys.put("fal", self.key)
         name = self.film()
         with unittest.mock.patch.object(paid, "_fetch", side_effect=ReelError("broke off")), self.assertRaises(ReelError):
-            make.film(name, "a", pay=self.model, job="j1")
-        make.film(name, "a", pay=self.model, job="j2")
+            make.film(name, "a", pay=self.model, job="j1", most=1)
+        make.film(name, "a", pay=self.model, job="j2", most=1)
         self.assertEqual((len(self.fal.sent), paid.spent()), (1, .5))
-        make.film(name, "a", pay=self.model, job="j3")          # another try is a new one
+        make.film(name, "a", pay=self.model, job="j3", most=1)          # another try is a new one
         self.assertEqual(len(self.fal.sent), 2)
+
+    def test_a_yes_counts_for_the_price_that_was_shown(self):
+        keys.put("fal", self.key)
+        name = self.film()
+        for most in (.2, None):
+            with self.assertRaisesRegex(ReelError, "Nothing was sent"):
+                make.film(name, "a", pay=self.model, job="1", most=most)
+        self.assertEqual((self.fal.sent, paid.spent()), ([], 0))
+
+    def test_whatever_breaks_it_is_not_ordered_again(self):
+        keys.put("fal", self.key)
+        name = self.film()
+        self.fal.refuse = 502          # a server that breaks may have taken it: it stays in the sum, and the same job does not send it again
+        with self.assertRaises(ReelError):
+            make.film(name, "a", pay=self.model, job="1", most=1)
+        self.assertEqual((paid.spent(), paid._book()[0]["state"]), (.5, "unsure"))
+        self.fal.refuse = 0
+        with self.assertRaisesRegex(ReelError, "not ordered again"):
+            make.film(name, "a", pay=self.model, job="1", most=1)
+        paid._reserve("2", model=self.model, name="x", about="", cost=.1)          # closed in the middle of sending
+        with self.assertRaisesRegex(ReelError, "not ordered again"):
+            make.film(name, "a", pay=self.model, job="2", most=1)
+        self.assertEqual(self.fal.sent, [])
+        with unittest.mock.patch.object(make, "alike", side_effect=ReelError("could not be opened")):          # it came back but could not be used: fetched again, three times, never paid again
+            for job in ("3", "4", "5"):
+                with self.assertRaisesRegex(ReelError, "opened"):
+                    make.film(name, "a", pay=self.model, job=job, most=1)
+        self.assertEqual((len(self.fal.sent), paid._book()[-1]["state"]), (1, "failed"))
+        with self.assertRaisesRegex(ReelError, "not ordered again"):
+            make.film(name, "a", pay=self.model, job="3", most=1)
+        make.film(name, "a", pay=self.model, job="6", most=1)          # and the shot is not stuck for ever
+        self.assertEqual(len(self.fal.sent), 2)
+
+    def test_files_only_come_from_the_open_internet(self):
+        with unittest.mock.patch.object(paid, "SAFE", ("https://",)):
+            for bad in ("http://example.com/a.mp4", "https://127.0.0.1/a.mp4", "https://192.168.1.1/a", "https://localhost/a", "https://[::1]/a", "file:///etc/passwd", "https://169.254.169.254/latest"):
+                with self.assertRaisesRegex(ReelError, "does not open"):
+                    paid._fetch(bad, self.box / "x")
 
     def test_refused_stopped_and_unknown_prices(self):
         keys.put("fal", self.key)
         name = self.film()
         self.fal.refuse = 403
         with self.assertRaisesRegex(ReelError, "out of credit"):
-            make.film(name, "a", pay=self.model, job="1")
+            make.film(name, "a", pay=self.model, job="1", most=1)
         self.assertEqual(paid.spent(), 0)
         self.fal.refuse, self.fal.slow = 0, 10**6
         with self.assertRaisesRegex(ReelError, "still be charged"):
             asked = iter([False, False, True])
-            make.film(name, "a", pay=self.model, job="2", stopped=lambda: next(asked))
+            make.film(name, "a", pay=self.model, job="2", most=1, stopped=lambda: next(asked))
         self.assertEqual((self.fal.cancelled, paid.spent()), (1, .5))
         self.fal.slow, self.fal.cost = 0, None
         config.save(paid={"own": [{"part": "film", "id": "x/y/image-to-video", "text": "x/y/text-to-video", "name": "Y", "price": None}]})
         with self.assertRaisesRegex(ReelError, "nothing was sent"):
-            make.film(name, "a", pay="x/y/image-to-video", job="3")
-        make.film(name, "a", pay=self.model, job="4")          # our own list knows this one: 4 seconds at 0.1229
+            make.film(name, "a", pay="x/y/image-to-video", job="3", most=1)
+        make.film(name, "a", pay=self.model, job="4", most=1)          # our own list knows this one: 4 seconds at 0.1229
         self.assertAlmostEqual(paid.spent(), .5 + round(4 * .1229, 4), places=1)
         self.assertEqual(len(self.fal.sent), 2)
 
@@ -765,6 +803,9 @@ class Money(unittest.TestCase):
         drawn["state"] = "done"
         self.assertIs(line._next("paid"), first)
         self.assertIs(line._next("card"), here)
+        self.assertIs(line.add(name, "film", "b", pay=self.model), other)
+        other["state"] = "working"
+        self.assertIs(line.add(name, "film", "b", pay=self.model), other)          # not bought twice while it is being made
         line.paused = True
         self.assertIsNone(line._next("paid"))
 
@@ -784,22 +825,32 @@ class Yes(unittest.IsolatedAsyncioTestCase):
                 at = f"/api/reels/{name}/work"
                 d = await (await client.post(at, json={"kind": "film", "items": ["a"]}, headers=h)).json()
                 self.assertEqual((d["jobs"], d["ask"]["cost"], d["ask"]["count"]), ([], .5, 1))
-                d = await (await client.post(at, json={"kind": "film", "items": ["a"], "pay": True}, headers={**h, "X-Reel-Who": "claude"})).json()          # Claude cannot say yes for the person
-                self.assertIn("ask", d)
+                d = await (await client.post(at, json={"kind": "film", "items": ["a"]}, headers={**h, "X-Reel-Who": "claude"})).json()          # Claude cannot say yes for the person
+                self.assertNotIn("code", d["ask"])
+                asked = (await (await client.get("/api")).json())["asks"][name]["code"]
+                self.assertEqual((await client.post(at, json={"kind": "film", "items": ["a"], "pay": asked}, headers={**h, "X-Reel-Who": "claude"})).status, 400)
                 self.assertIn(name, (await (await client.get("/api")).json())["asks"])
                 self.assertFalse(add.called)
                 with unittest.mock.patch.object(share, "ours", return_value=False), unittest.mock.patch.object(share, "allowed", return_value=True), unittest.mock.patch.object(config, "load", (lambda real: lambda: {**real(), "share": True})(config.load)):
-                    self.assertEqual((await client.post(at, json={"kind": "film", "items": ["a"], "pay": True}, headers=h)).status, 400)
+                    self.assertEqual((await client.post(at, json={"kind": "film", "items": ["a"], "pay": asked}, headers=h)).status, 400)
+                    self.assertEqual((await client.post(at, json={"kind": "film", "items": ["a"]}, headers=h)).status, 400)
                     self.assertEqual((await client.get("/api/paid")).status, 403)
                     self.assertEqual((await client.post("/api/rent", json={}, headers=h)).status, 403)
                 self.assertFalse(add.called)
                 await client.post(at, json={"kind": "film", "items": ["a"], "with": "here"}, headers=h)
                 self.assertEqual(add.call_args.kwargs["pay"], "")
-                await client.post(at, json={"kind": "film", "items": ["a"], "pay": True}, headers=h)
-                self.assertEqual(add.call_args.kwargs["pay"], self.model)
+                for wrong in (True, "nonsense"):
+                    self.assertEqual((await client.post(at, json={"kind": "film", "items": ["a"], "pay": wrong}, headers=h)).status, 400)
+                dear = paid.MODELS["film"][2]["id"]
+                code = (await (await client.post(at, json={"kind": "film", "items": ["a", "a"], "with": dear}, headers=h)).json())["ask"]["code"]
+                project.change(name, lambda d: d["shots"].update(more={"words": "x"}))          # what comes later is not part of the yes
+                before = add.call_count
+                self.assertEqual((await client.post(at, json={"kind": "film", "pay": code}, headers=h)).status, 200)
+                self.assertEqual((add.call_count - before, add.call_args.args[2], add.call_args.kwargs["pay"], add.call_args.kwargs["most"]), (1, "a", dear, .5))
+                self.assertEqual((await client.post(at, json={"kind": "film", "pay": code}, headers=h)).status, 400)          # and it counts once
                 server.paid_change({"claude": True})
                 await client.post(at, json={"kind": "film", "items": ["a"]}, headers={**h, "X-Reel-Who": "claude"})
-                self.assertEqual(add.call_count, 3)
+                self.assertEqual((add.call_count, add.call_args.kwargs["most"]), (3, .5))
             said = await (await client.get("/api/paid")).text() + await (await client.get("/api")).text() + await (await client.get("/api/settings")).text()
             self.assertNotIn(self.key, said)
         finally:
@@ -858,8 +909,11 @@ class Rented(unittest.TestCase):
         self.assertEqual(self.seen, [""])
 
     def test_no_password_over_an_open_line_and_no_engine_of_ours_for_a_far_one(self):
-        with self.assertRaisesRegex(ReelError, "https"):
-            engine.connect("http://pod.example.com", "secret")
+        for open_ in ("http://pod.example.com", "http://10.attacker.com"):
+            with self.assertRaisesRegex(ReelError, "https"):
+                engine.connect(open_, "secret")
+        for odd in ({"devices": "x"}, {"devices": [3]}, {"devices": [{"vram_total": "a"}]}):
+            self.assertFalse(engine.state(odd)["answers"])
         config.save(engine_url="https://pod.example.com")
         with unittest.mock.patch.object(engine, "alive", return_value=False), unittest.mock.patch.object(engine.subprocess, "Popen") as ours, self.assertRaisesRegex(ReelError, "other computer"):
             engine.start()

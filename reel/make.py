@@ -34,7 +34,7 @@ def _seed(item: dict, name: str, kind: str, key: str) -> int:
     return int(item["seed"]) if item.get("seed") is not None and not tries(name, kind, key) else random.randint(1, 2**31)
 
 
-def draw(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
+def draw(name: str, key: str, pay: str = "", job: str = "", most: float | None = None, **how) -> Path:
     data = load(name)
     if key not in data["pictures"]:
         raise ReelError(f"There is no picture called {key} in reel.json.")
@@ -50,8 +50,8 @@ def draw(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
     if pay:
         size = paid.mine()["size"]
         target = next_file(name, "pictures", key, ".png")
-        return paid.picture(paid.make(job, pay if refs else paid.model("pictures", pay)["text"], "pictures", lambda: paid.build(pay if refs else paid.model("pictures", pay)["text"], f"{p['words'].strip()} {style}", shape=data["shape"], refs=[paid.upload(r) for r in refs], seed=_seed(p, name, "pictures", key), size=size),
-                                      target, f"{name}/{key}", known=pay, **how), target)
+        return paid.make(job, pay if refs else paid.model("pictures", pay)["text"], "pictures", lambda: paid.build(pay if refs else paid.model("pictures", pay)["text"], f"{p['words'].strip()} {style}", shape=data["shape"], refs=[paid.upload(r) for r in refs], seed=_seed(p, name, "pictures", key), size=size),
+                         target, lambda raw: paid.picture(raw, target), most, f"{name}/{key}", known=pay, **how)
     engine.start()
     graph = recipes.picture(f"{p['words'].strip()} {style}", [engine.upload(r) for r in refs], _seed(p, name, "pictures", key), data["shape"], f"{name}_{key}", engine.files("pictures"))
     target = next_file(name, "pictures", key, ".png")
@@ -69,7 +69,7 @@ def not_blank(path: Path) -> Path:
     return path
 
 
-def film(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
+def film(name: str, key: str, pay: str = "", job: str = "", most: float | None = None, **how) -> Path:
     data = load(name)
     if key not in data["shots"]:
         raise ReelError(f"There is no shot called {key} in reel.json.")
@@ -85,13 +85,8 @@ def film(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
     if pay:
         use = pay if "start" in held else paid.model("film", pay)["text"]
         target = next_file(name, "takes", key, ".mp4")
-        raw = paid.make(job, use, "film", lambda: paid.build(use, words, shape=data["shape"], seconds=float(s.get("seconds", 4)), avoid=avoid, seed=_seed(s, name, "takes", key), size=paid.mine()["size"],
-                                                             **{role: paid.upload(path) for role, path in held.items()}), target, f"{name}/{key}", known=pay, **how)
-        try:
-            alike(raw, target, "shot")
-        finally:
-            raw.unlink(missing_ok=True)
-        return not_blank(target)
+        return paid.make(job, use, "film", lambda: paid.build(use, words, shape=data["shape"], seconds=float(s.get("seconds", 4)), avoid=avoid, seed=_seed(s, name, "takes", key), size=paid.mine()["size"],
+                                                             **{role: paid.upload(path) for role, path in held.items()}), target, lambda raw: (alike(raw, target, "shot"), target)[1], most, f"{name}/{key}", known=pay, **how)
     engine.start()
     graph = recipes.film(words, avoid, int(s.get("seconds", 4)), data["shape"], _seed(s, name, "takes", key), engine.files("film"), f"{name}_{key}", frame=config.load()["film_frame"],
                          **{role: engine.upload(path) for role, path in held.items()})
@@ -100,19 +95,14 @@ def film(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
     return not_blank(target)
 
 
-def play(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
+def play(name: str, key: str, pay: str = "", job: str = "", most: float | None = None, **how) -> Path:
     data = load(name)
     if key not in data["music"]:
         raise ReelError(f"There is no music called {key} in reel.json.")
     m = data["music"][key]
     if pay:
         target, words = next_file(name, "music", key, ".flac"), f"{m['words']}. {int(m.get('bpm', 90))} bpm, {m.get('key', 'C major')}. Instrumental, no voices."
-        raw = paid.make(job, pay, "music", lambda: paid.build(pay, words, seconds=float(m.get("seconds", 30)), seed=_seed(m, name, "music", key)), target, f"{name}/{key}", known=pay, **how)
-        try:
-            alike(raw, target, "music")
-        finally:
-            raw.unlink(missing_ok=True)
-        return target
+        return paid.make(job, pay, "music", lambda: paid.build(pay, words, seconds=float(m.get("seconds", 30)), seed=_seed(m, name, "music", key)), target, lambda raw: (alike(raw, target, "music"), target)[1], most, f"{name}/{key}", known=pay, **how)
     engine.start()
     graph = recipes.music(m["words"], float(m.get("seconds", 30)), int(m.get("bpm", 90)), m.get("key", "C major"), _seed(m, name, "music", key), f"{name}_{key}", engine.files("music"))
     target = next_file(name, "music", key, ".flac")

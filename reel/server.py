@@ -5,6 +5,8 @@ import json
 import logging
 import mimetypes
 import re
+import secrets
+import time
 from pathlib import Path
 
 from aiohttp import web
@@ -168,8 +170,14 @@ async def work(request):
     wrong = project.problems(name, data)
     if wrong and kind in ("all", "draw", "film"):
         raise ReelError("Fix this first: " + " ".join(wrong[:4]))
-    items = [str(i) for i in body.get("items", [])]
-    if kind == "all":
+    items = list(dict.fromkeys(str(i) for i in body.get("items", [])))
+    away, claude, offer = not share.ours(request), request.headers.get("X-Reel-Who") == "claude", None
+    if body.get("pay"):          # a yes counts for exactly the shots, models and prices that were shown, once
+        offer = offers.pop(str(body["pay"]), None) if not away and not claude else None
+        if offer is None or offer["reel"] != name or time.time() - offer["at"] > 1800:
+            raise ReelError("That price is not valid any more. Press it again to see the new one.")
+        todo = [(k, i) for k, i in offer["todo"] if i in data[WHERE[k]]]
+    elif kind == "all":
         todo = jobs.everything_missing(name)
     elif kind in ("draw", "film", "music"):
         todo = [(kind, i) for i in (items or make.missing(name, {"draw": "pictures", "film": "shots", "music": "music"}[kind]))]
@@ -177,22 +185,30 @@ async def work(request):
         todo = [(kind, i) for i in items]
     else:
         todo = [(kind, "")]
-    away, claude = not share.ours(request), request.headers.get("X-Reel-Who") == "claude"
-    where = {"draw": "pictures", "film": "shots", "music": "music"}
     wish = {"with": str(body["with"])} if body.get("with") else {}
-    pay = {(k, i): paid.who(k, {**data[where[k]].get(i, {}), **wish}) for k, i in todo if k in where}
-    costly = [(k, i, data[where[k]].get(i, {}), m) for (k, i), m in pay.items() if m]
+    busy = {(j["kind"], j["item"]) for j in line.all if j["reel"] == name and j["state"] in ("working", "stopping") and (kind == "all" or j.get("pay"))}
+    todo = [t for t in todo if t not in busy]
+    pay = offer["pay"] if offer else {(k, i): paid.who(k, {**data[WHERE[k]].get(i, {}), **wish}) for k, i in todo if k in WHERE}
+    most = offer["each"] if offer else {}
+    costly = [(k, i, data[WHERE[k]].get(i, {}), m) for (k, i), m in pay.items() if m] if not offer else []
     if costly and away:
         raise ReelError("This would use a paid model, so it can only be started on the computer itself.")
-    if costly and not (body.get("pay") is True and not claude) and not (claude and paid.mine()["claude"]):          # nothing is spent before somebody saw the price and said yes
+    if costly:          # nothing is spent before somebody saw the price and said yes
         import asyncio
-        q = await asyncio.to_thread(paid.quote, costly) | {"kind": kind, "items": items, "then": body.get("then", []), "title": data.get("title", name)}
-        if claude:
-            asks[name] = q
-        return web.json_response({"jobs": [], "ask": q})
+        q = await asyncio.to_thread(paid.quote, costly)
+        most = q.pop("each")
+        if not (claude and paid.mine()["claude"]):
+            code = secrets.token_hex(8)
+            for old in [c for c, o in offers.items() if time.time() - o["at"] > 1800]:
+                offers.pop(old, None)
+            offers[code] = {"reel": name, "at": time.time(), "todo": todo, "pay": pay, "each": most}
+            q |= {"kind": kind, "items": items, "then": body.get("then", []), "title": data.get("title", name)}
+            if claude:
+                asks[name] = q | {"code": code}
+            return web.json_response({"jobs": [], "ask": q if claude else q | {"code": code}})
     asks.pop(name, None)
     # work a phone asked for never wakes Claude: that costs the owner money
-    made = [line.add(name, k, i, away=away, pay=pay.get((k, i), "")) for k, i in todo]
+    made = [line.add(name, k, i, away=away, pay=pay.get((k, i), ""), most=most.get((k, i))) for k, i in todo]
     for k in body.get("then", []):          # once everything of this film is drawn and filmed
         if k in ("firstcut", "cut"):
             made.append(line.add(name, k, "", patient=True, away=away))
@@ -282,6 +298,8 @@ async def cover(request):
 CHOICES = {"whisper": ("small.en", "small", "medium"), "claude_model": ("", "opus", "sonnet", "haiku"), "film_frame": ("full", "hd")}
 
 
+WHERE = {"draw": "pictures", "film": "shots", "music": "music"}
+offers: dict[str, dict] = {}          # prices that were shown and not answered yet
 asks: dict[str, dict] = {}          # what Claude wants to pay for, until the person answers
 
 

@@ -14,7 +14,7 @@
   reel still NAME shot id [--at SECONDS]        keep one still of a take as picture id (the last one, to go on from there)
   reel back|steady|cutout NAME shot  a copy of a shot: backwards, without the shaking, or without its green background
   reel beats NAME tune               the seconds on which a tune beats, to cut on
-  ... --with here | --with MODEL     make, draw, film, music: on this computer, or with a paid model of the person's list    --pay  after they said yes to the price
+  ... --with here | --with MODEL     make, draw, film, music: on this computer, or with a paid model of the person's list    --pay CODE  after they said yes to the price; the code comes with it
   reel paid                          which paid models are set up, and what was spent this month
   reel rent                          prints the command that gets a rented machine ready
   reel wait [NAME]                   until the work is done    reel jobs | stop NAME | pause | go | close
@@ -100,7 +100,7 @@ def main(argv: list[str]) -> int:
         elif "=" in a:
             flags[a.partition("=")[0]] = a.partition("=")[2]
         else:          # --shape wide  and  --at 2.5  take the next word
-            flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit", "--with") and rest else True
+            flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit", "--with", "--pay") and rest else True
     if "--help" in flags:
         print(__doc__)
         return 0
@@ -175,11 +175,11 @@ def main(argv: list[str]) -> int:
         kinds["treat"] = "treat"
     if cmd not in kinds:
         raise ReelError(f"There is no command '{cmd}'. See:  reel --help")
-    reply = ask(f"/api/reels/{rest[0]}/work", {"kind": kinds[cmd], "items": rest[1:], "with": flags.get("--with", ""), "pay": bool(flags.get("--pay"))})
+    reply = ask(f"/api/reels/{rest[0]}/work", {"kind": kinds[cmd], "items": rest[1:], "with": flags.get("--with", ""), "pay": flags.get("--pay", "")})
     if reply.get("ask"):
         q = reply["ask"]
         return show({"needs_ok": True, "cost": q["cost"], "price_unknown_for": q["unknown"], "models": q["models"], "spent_this_month": q["spent"], "limit": q["limit"],
-                     "next": "The person sees the price on the page and decides. End your turn." if os.environ.get("REEL_DIRECTOR") else "Nothing was started. Tell the person the price. After their yes, run the same command with --pay, or with --with here to make it on this computer for nothing."})
+                     "next": "The person sees the price on the page and decides. End your turn." if os.environ.get("REEL_DIRECTOR") else f"Nothing was started. Tell the person the price. After their yes, run the same command with --pay {q.get('code')}, or with --with here to make it on this computer for nothing."})
     asked = reply["jobs"]
     if flags.get("--later"):
         return show([brief(j) for j in asked])
