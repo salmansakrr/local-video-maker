@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE))
 from reel import computer, config, get as get_file, models          # noqa: E402  (they need nothing installed)
 
 TORCH = "https://download.pytorch.org/whl/cu130"
+PYTORCH = ("torch==2.14.1+cu130", "torchvision==0.29.1+cu130", "torchaudio==2.11.0+cu130")
 COMFY = "v0.47.0"          # the version these recipes were tested with
 GGUF = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
 SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "times.json", "*.log")
@@ -64,6 +65,8 @@ def ears() -> None:
 
 
 def engine() -> None:
+    if sys.platform == "darwin":
+        raise RuntimeError("The engine that draws and films needs an NVIDIA card, so it cannot run on a Mac. Editing, captions, sound and Claude work without it.")
     if shutil.which("git") is None:
         raise RuntimeError("Git is needed for the engine. Get it at https://git-scm.com/downloads and run this again.")
     if shutil.which("nvidia-smi") is None:
@@ -76,7 +79,9 @@ def engine() -> None:
         run("git", "clone", "https://github.com/city96/ComfyUI-GGUF.git", folder / "custom_nodes" / "ComfyUI-GGUF")
         run("git", "checkout", "-q", GGUF, cwd=folder / "custom_nodes" / "ComfyUI-GGUF")
     py = venv(HERE / "engine" / "venv")
-    run(py, "-m", "pip", "install", "-q", "torch==2.14.1", "torchvision", "torchaudio", "--index-url", TORCH)
+    run(py, "-m", "pip", "install", "-q", "--upgrade", "pip")
+    print("  PyTorch comes next: about 2 GB, and nothing is shown while it downloads.", flush=True)
+    run(py, "-m", "pip", "install", "-q", *PYTORCH, "--index-url", TORCH, "--extra-index-url", "https://pypi.org/simple")          # their small helpers are only on PyPI
     run(py, "-m", "pip", "install", "-q", "-r", folder / "requirements.txt", "gguf")
     settings(engine_dir=str(folder))
     link_models()

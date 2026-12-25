@@ -117,6 +117,17 @@ def remove(name: str) -> Path:
     return target
 
 
+def duplicate(name: str) -> str:
+    """The same film again, to try something without losing the first."""
+    import shutil
+    data = load(name)
+    made = create(next(t for n in range(2, 1000) if (t := f"{data.get('title', name)} {n}") and not folder(slug(t)).exists()), data["shape"])
+    for kind in ("pictures", "takes", "music"):
+        shutil.copytree(folder(name) / kind, folder(made) / kind, dirs_exist_ok=True)
+    change(made, lambda d: d.update({k: v for k, v in data.items() if k != "title"}))
+    return made
+
+
 def names() -> list[str]:
     if not config.PROJECTS.exists():
         return []
@@ -179,6 +190,10 @@ def problems(name: str, data: dict) -> list[str]:
             out.append(f"Shot {key}: the line in 'say' is not in 'words'. The actor only speaks what is in quotes in 'words'.")
     for n, c in enumerate(data["edit"]["clips"], 1):
         if "card" in c:
+            continue
+        if "picture" in c:
+            if c["picture"] not in pictures:
+                out.append(f"Clip {n} shows picture {c['picture']}, which does not exist.")
             continue
         if c.get("shot") not in shots:
             out.append(f"Clip {n} uses shot {c.get('shot')}, which does not exist.")

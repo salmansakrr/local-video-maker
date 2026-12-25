@@ -13,9 +13,11 @@
   <span class="engine" id="engine" role="status"></span>
   <span class="grow"></span>
   <button class="getting" id="getting" type="button" hidden><span class="num" id="gettext"></span><i><b id="getfill"></b></i></button>
+  <button class="plain" id="worklist" type="button">Work <b class="num count" id="workcount"></b></button>
   <button class="plain" id="computer" type="button">This computer</button>
 </header>
 <main id="main"></main>
+<section class="jobs" id="jobs" aria-label="Work" hidden></section>
 <section class="now" id="now" aria-label="Being made now" hidden>
   <button type="button" class="nowgo" id="nowgo"><img id="nowstill" alt="" hidden><span><b id="nowwhat" role="status" aria-live="polite"></b><small id="nowreel"></small></span></button>
   <div class="nowbar"><div class="track" id="nowtrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="nowfill"></i></div><small class="num" id="nowleft"></small></div>
@@ -25,6 +27,10 @@
 <div class="drop" id="drop" hidden><b>Drop it here</b><span>Videos, pictures or a song</span></div>
 <script src="/web/app.js"></script>
 <script src="/web/bench.js"></script>
+<script src="/web/line.js"></script>
+<script src="/web/player.js"></script>
+<script src="/web/library.js"></script>
+<script src="/web/inspect.js"></script>
 <script src="/web/talk.js"></script>
 <script>begin()</script>
 </body>

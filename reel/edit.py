@@ -4,8 +4,13 @@ What it follows is `edit` in reel.json:
   clips   {"shot": "1", "in": .3, "out": 3.8, "zoom": [1, 1.1], "center": [.5, .35], "captions": [["I said…", .5, 1.3]],
            "caption_y": .73, "label": "LAST CHRISTMAS", "voice": "tape", "mute": false, "look": "warm", "shake": [1.2]}
           {"card": {"lines": [...], "accent": "...", "small": [...], "button": "...", "note": "..."}, "seconds": 2.9, "snow": true}
+          more for a clip: "speed" .25 to 4, "flip" true, "volume" 1, "fade_in"/"fade_out" seconds, "enter" how it comes in: dissolve, black, white, push, zoom
+          {"picture": "house", "seconds": 3, "zoom": [1, 1.1]}   a still as a clip
+  layers  {"text": "NINE MONTHS LATER", "from": [2, .3], "to": [2, 2], "x": .5, "y": .2, "size": 90, "color": "#ffffff", "back": "#121216"}
+          {"picture": "logo", ..., "w": .4}   {"shot": "3", "in": 1.2, ..., "w": 1}   on top of the clips; "w" is the width, 1 fills the picture
   sounds  {"play": "bells", "at": [3, .2], "volume": .5}
-  music   {"use": "sad", "from": 0, "to": [4, 0], "skip": 0, "volume": -28, "fade": [.4, .3]}
+  music   {"use": "sad", "from": 0, "to": [4, 0], "skip": 0, "volume": -28, "fade": [.4, .3]}   with "voice": true it is a recorded voice: louder, and music goes down under it
+  export  {"size": 1080 or 720, "file": "best" or "small"}
 Times inside a clip are seconds in the TAKE. A moment in the reel is a number of seconds, [clip number, seconds after it starts], or "end".
 """
 from __future__ import annotations
@@ -13,6 +18,7 @@ from __future__ import annotations
 import os
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -126,13 +132,24 @@ def caption_place(path: Path, when: float) -> float:
 
 
 # ---------------------------------------------------------------- time
+ENTRANCES = ("dissolve", "black", "white", "push", "zoom")
+ENTER = .36          # seconds
+
+
 def timeline(name: str, data: dict) -> tuple[list[dict], float]:
     """Every clip with its file, number of frames and place in the reel."""
     out, at = [], 0.0
     for n, c in enumerate(data["edit"]["clips"], 1):
         c = dict(c, number=n)
+        c["speed"] = min(4.0, max(.25, float(c.get("speed") or 1)))
         if "card" in c:
-            count = round(float(c.get("seconds", 2.8)) * FPS)
+            c["speed"], count = 1.0, round(float(c.get("seconds", 2.8)) * FPS)
+        elif "picture" in c:
+            path = chosen(name, "pictures", str(c["picture"]), c.get("pick") or data["pictures"].get(c["picture"], {}).get("pick"))
+            if path is None:
+                raise ReelError(f"Clip {n} shows the picture {c['picture']}, which has not been drawn yet.")
+            c["speed"], c["still"], c["in"], c["out"] = 1.0, str(path), 0.0, max(.3, float(c.get("seconds", 3)))
+            count = round(c["out"] * FPS)
         else:
             shot = data["shots"].get(c.get("shot"))
             if shot is None:
@@ -144,8 +161,10 @@ def timeline(name: str, data: dict) -> tuple[list[dict], float]:
             c["in"], c["out"] = max(0.0, float(c.get("in", 0))), min(length, float(c.get("out") or length))
             if c["out"] - c["in"] < .2:
                 raise ReelError(f"Clip {n} is shorter than a fifth of a second.")
-            c["file"], count = str(path), round((c["out"] - c["in"]) * FPS)
+            c["file"], count = str(path), round((c["out"] - c["in"]) / c["speed"] * FPS)
         c["frames"], c["at"] = count, at
+        if c.get("enter") in ENTRANCES and out:
+            c["before"] = {k: v for k, v in out[-1].items() if k != "before"}
         at += count / FPS
         out.append(c)
     if not out:
@@ -266,19 +285,21 @@ def _noise(shape: tuple[int, int], seed: int) -> list[np.ndarray]:
 
 
 def shot_frames(c: dict, W: int, H: int):
-    cap = cv2.VideoCapture(c["file"])
-    cap.set(cv2.CAP_PROP_POS_FRAMES, round(c["in"] * FPS))
-    look, last, unit = LOOKS.get(c.get("look", "warm")), None, min(W, H) / 1080
+    cap = cv2.VideoCapture(c["file"]) if "file" in c else None
+    if cap:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, round(c["in"] * FPS))
+    look, last, unit, speed, at = LOOKS.get(c.get("look", "none" if "still" in c else "warm")), None if cap else picture(c["still"]), min(W, H) / 1080, c.get("speed", 1.0), -1
     zoom = c.get("zoom") or [1.0, 1.0]
     if not isinstance(zoom, (list, tuple)):
         zoom = [zoom, zoom]
     cx, cy = c.get("center") or (.5, .45)
     for i in range(c["frames"]):
-        ok, f = cap.read()
-        last = f if ok else last
+        while cap and at < int(i * speed + 1e-6):          # faster skips pictures, slower shows one twice
+            ok, f = cap.read()
+            last, at = (cv2.flip(f, 1) if c.get("flip") else f) if ok else last, at + 1
         if last is None:
             raise ReelError(f"{Path(c['file']).name} could not be read.")
-        k, now = i / max(1, c["frames"] - 1), c["in"] + i / FPS
+        k, now = i / max(1, c["frames"] - 1), c["in"] + i / FPS * speed
         z = max(1.0, zoom[0] + (zoom[1] - zoom[0]) * k)
         h, w = last.shape[:2]
         ch = h / z
@@ -291,7 +312,132 @@ def shot_frames(c: dict, W: int, H: int):
         o = cv2.warpAffine(last, m, (W, H), flags=cv2.INTER_CUBIC if unit > .7 else cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
         o = cv2.addWeighted(o, 1.28, cv2.GaussianBlur(o, (0, 0), 1.8 * unit), -.28, 0)
         yield o if look is None else cv2.LUT(o, look)
-    cap.release()
+    if cap:
+        cap.release()
+
+
+def picture(path: str) -> np.ndarray:
+    """A still, without its see-through parts."""
+    image = Image.open(path).convert("RGB")
+    return np.asarray(image)[..., ::-1].copy()
+
+
+def last_frame(c: dict, W: int, H: int, here: Path) -> np.ndarray:
+    """What was on screen just before a cut."""
+    if "card" in c:
+        *_, f = card_frames(c, W, H, here)
+        return f
+    z = c.get("zoom") or [1.0, 1.0]
+    z = z[-1] if isinstance(z, (list, tuple)) else z
+    return next(shot_frames({**c, "in": max(c["in"], c["out"] - 2 / FPS * c.get("speed", 1)), "frames": 1, "zoom": [z, z]}, W, H)).copy()
+
+
+def enter(how: str, before: np.ndarray, f: np.ndarray, k: float) -> np.ndarray:
+    """One picture of the way from one clip into the next. k runs from 0 to 1."""
+    H, W = f.shape[:2]
+    if how == "dissolve":
+        return cv2.addWeighted(f, k, before, 1 - k, 0)
+    if how == "black":
+        return cv2.convertScaleAbs(before, alpha=1 - 2 * k) if k < .5 else cv2.convertScaleAbs(f, alpha=2 * k - 1)
+    if how == "white":
+        return cv2.addWeighted(f, k, np.full_like(f, 255), 1 - k, 0)
+    if how == "push":
+        x = min(W, round(W * ease(k)))
+        return np.concatenate([before[:, x:], f[:, :x]], 1)
+    z = 1 + .3 * (1 - ease(k))
+    m = np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H / 2 * (1 - z)]])
+    return cv2.addWeighted(cv2.warpAffine(f, m, (W, H), borderMode=cv2.BORDER_REPLICATE), min(1, k * 2), before, max(0, 1 - k * 2), 0)
+
+
+def text_layer(o: dict, W: int, unit: float) -> np.ndarray:
+    """A title: as many lines as were typed, on a colour or with a soft dark edge."""
+    size, rows = float(o.get("size", 90)) * unit, str(o["text"]).split("\n")
+    f = font(size)
+    widest = max(f.getlength(r) for r in rows) or 1
+    if widest > W * .94:          # never wider than the picture
+        size *= W * .94 / widest
+        f = font(size)
+    step, pad, back = round(size * 1.18), round((26 if o.get("back") else 40) * unit), o.get("back")
+    w, h = int(max(f.getlength(r) for r in rows)) + pad * 2, step * len(rows) + pad * 2
+    image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(image)
+    if back:
+        pen.rounded_rectangle((0, round(pad * .45), w - 1, h - 1 - round(pad * .45)), 20 * unit, fill=back)
+    else:
+        for n, row in enumerate(rows):
+            pen.text((w / 2, pad + step * (n + .5) + 4 * unit), row, font=f, fill=(0, 0, 0, 220), anchor="mm", stroke_width=round(8 * unit), stroke_fill=(0, 0, 0, 220))
+        image = image.filter(ImageFilter.GaussianBlur(9 * unit))
+        image.alpha_composite(image)
+        pen = ImageDraw.Draw(image)
+    for n, row in enumerate(rows):
+        pen.text((w / 2, pad + step * (n + .5)), row, font=f, fill=o.get("color", "#ffffff"), anchor="mm")
+    return np.asarray(image)
+
+
+def layers(name: str, data: dict, clips: list[dict], total: float) -> list[dict]:
+    """Everything that lies on top of the clips, with the seconds it is there."""
+    out = []
+    for o in data["edit"].get("layers", []):
+        o = dict(o, a=moment(o.get("from", 0), clips, total), b=moment(o.get("to", "end"), clips, total))
+        if o.get("text"):
+            pass
+        elif o.get("picture"):
+            path = chosen(name, "pictures", str(o["picture"]), data["pictures"].get(o["picture"], {}).get("pick"))
+            if path is None:
+                raise ReelError(f"The picture {o['picture']}, which lies on top, has not been drawn yet.")
+            o["file"] = str(path)
+        elif o.get("shot"):
+            path = chosen(name, "takes", str(o["shot"]), data["shots"].get(o["shot"], {}).get("take"))
+            if path is None:
+                raise ReelError(f"The shot {o['shot']}, which lies on top, has not been filmed yet.")
+            o["file"] = str(path)
+        else:
+            continue
+        out.append(o)
+    return out
+
+
+class Layer:
+    """One thing on top, ready to be laid on the pictures of one clip."""
+
+    def __init__(self, o: dict, begin: float, W: int, H: int, unit: float) -> None:
+        self.o, self.W, self.H, self.video, self.at, self.image = o, W, H, None, -1, None
+        w = float(o.get("w", .4))
+        self.full, self.w = w >= 1, max(8, round(W * w))
+        if o.get("text"):
+            self.image = text_layer(o, W, unit)
+        elif o.get("picture"):
+            image = Image.open(o["file"]).convert("RGBA")
+            self.image = self.fit(np.asarray(image))
+        else:
+            self.video = cv2.VideoCapture(o["file"])
+            self.first = round((float(o.get("in", 0)) + max(0.0, begin - o["a"])) * FPS)
+            self.video.set(cv2.CAP_PROP_POS_FRAMES, self.first)
+
+    def fit(self, image: np.ndarray) -> np.ndarray:
+        h, w = image.shape[:2]
+        if not self.full:
+            return cv2.resize(image, (self.w, max(1, round(h * self.w / w))), interpolation=cv2.INTER_AREA)
+        s = max(self.W / w, self.H / h)
+        big = cv2.resize(image, (max(self.W, round(w * s)), max(self.H, round(h * s))), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
+        y, x = (big.shape[0] - self.H) // 2, (big.shape[1] - self.W) // 2
+        return big[y:y + self.H, x:x + self.W]
+
+    def put(self, f: np.ndarray, t: float) -> None:
+        if not self.o["a"] <= t + 1e-6 < self.o["b"]:
+            return
+        if self.video:
+            while self.at < round((max(0.0, t - self.o["a"]) + float(self.o.get("in", 0))) * FPS) - self.first:
+                ok, g = self.video.read()
+                self.at += 1
+                if ok:
+                    self.image = self.fit(np.dstack([g[..., ::-1], np.full(g.shape[:2], 255, np.uint8)]))
+            if self.image is None:
+                return
+        h, w = self.image.shape[:2]
+        k = 1.0 if self.full else ease((t - self.o["a"]) / .16)
+        x, y = (0, 0) if self.full else (self.W * float(self.o.get("x", .5)) - w / 2, self.H * float(self.o.get("y", .3)) - h / 2 + 18 * self.W / 1080 * (1 - k))
+        lay(f, self.image, x, y, float(self.o.get("opacity", 1)) * min(1, .25 + k))
 
 
 def hexed(color: str) -> tuple[int, int, int]:
@@ -360,13 +506,16 @@ def card_frames(c: dict, W: int, H: int, here: Path):
 
 def piece(job: tuple) -> int:
     """Makes one clip. Runs in its own process, so several are made side by side."""
-    c, W, H, here, out, style, draft = job
+    c, W, H, here, out, style, draft, top, small = job
     cv2.setNumThreads(1)
     unit, here = min(W, H) / 1080, Path(here)
     pipe = subprocess.Popen([hear.FFMPEG, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
-                             "-preset", "ultrafast" if draft else "fast", "-crf", "24" if draft else "15", "-pix_fmt", "yuv420p", "-threads", "2", out], stdin=subprocess.PIPE)
+                             "-preset", "ultrafast" if draft else "fast", "-crf", "24" if draft else "21" if small else "15", "-pix_fmt", "yuv420p", "-threads", "2", out], stdin=subprocess.PIPE)
     grain = _noise((H, W), c["number"])
-    caps = caption_steps(c, W, unit, style) if "file" in c else []
+    caps = [] if "card" in c else [(layer, a / c["speed"], b / c["speed"], arrives) for layer, a, b, arrives in caption_steps(c, W, unit, style)]
+    long, over = c["frames"] / FPS, [Layer(o, c["at"], W, H, unit) for o in top if o["a"] < c["at"] + c["frames"] / FPS and o["b"] > c["at"]]
+    before = last_frame(c["before"], W, H, here) if "before" in c else None
+    fade_in, fade_out = float(c.get("fade_in") or 0), float(c.get("fade_out") or 0)
     label = label_layer(c["label"], unit) if c.get("label") else None
     cy = float(c.get("caption_y") or style.get("y", .73)) * H
     try:
@@ -374,6 +523,14 @@ def piece(job: tuple) -> int:
             q = i / FPS
             if "card" not in c:
                 f = cv2.add(f, grain[i % 6], dtype=cv2.CV_8U)
+            if before is not None and q < ENTER:
+                f = enter(c["enter"], before, f, q / ENTER)
+            dim = min(1.0, q / fade_in if fade_in else 1.0, (long - q) / fade_out if fade_out else 1.0)
+            if dim < 1:
+                f = cv2.convertScaleAbs(f, alpha=max(0.0, dim))
+            for o in over:
+                f = f if f.flags.writeable else f.copy()
+                o.put(f, c["at"] + q)
             if label is not None:
                 lay(f, label, (W - label.shape[1]) / 2, H * float(c.get("label_y", .125)) - 24 * unit * (1 - ease(q / .14)), 1)
             for (layer, x, dy), a, b, arrives in caps:
@@ -389,6 +546,16 @@ def piece(job: tuple) -> int:
 
 
 # ---------------------------------------------------------------- sound
+def tempo(x: np.ndarray, speed: float) -> np.ndarray:
+    """Faster or slower with the voice at its own height."""
+    steps = []
+    while speed < .5:
+        steps, speed = steps + ["atempo=0.5"], speed / .5
+    raw = subprocess.run([hear.FFMPEG, "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-af", ",".join([*steps, f"atempo={speed:.4f}"]), "-f", "f32le", "-"],
+                         input=x.astype(np.float32).tobytes(), capture_output=True).stdout
+    return np.frombuffer(raw, np.float32).copy()
+
+
 def mix(name: str, data: dict, clips: list[dict], total: float) -> np.ndarray:
     n = int(total * SR) + SR
     out, talk = np.zeros(n, np.float32), np.zeros(n, np.float32)
@@ -412,6 +579,14 @@ def mix(name: str, data: dict, clips: list[dict], total: float) -> np.ndarray:
             y = effects.VOICES[c["voice"]](y)
         for a, b in c.get("quiet", []):          # a noise the model added between the words
             y[max(0, int((a - c["in"]) * SR)):max(0, int((b - c["in"]) * SR))] *= .05
+        if c["speed"] != 1 and len(y):
+            y = tempo(y, c["speed"])
+        y = y[:int(c["frames"] / FPS * SR)]
+        for key, turn in (("fade_in", False), ("fade_out", True)):
+            k = min(int(float(c.get(key) or 0) * SR), len(y))
+            if k:
+                ramp = np.linspace(0, 1, k)
+                y[-k if turn else 0:None if turn else k] *= ramp[::-1] if turn else ramp
         edge = min(int(.03 * SR), len(y) // 2)
         if edge:
             y[:edge] *= np.linspace(0, 1, edge)
@@ -432,8 +607,17 @@ def mix(name: str, data: dict, clips: list[dict], total: float) -> np.ndarray:
             raise ReelError(f"There is no sound called {s.get('play')}. Choose from: {', '.join(effects.SOUNDS)}.")
         put(make(), moment(s.get("at", 0), clips, total), float(s.get("volume", 1)))
     out += effects.band(np.random.default_rng(3).normal(0, 1, n), 90, 1400) * .005          # one quiet room under everything, so cuts do not jump
+    for m in data["edit"]["music"]:          # a voice somebody recorded
+        if m.get("voice"):
+            path = chosen(name, "music", m.get("use", ""), data["music"].get(m.get("use"), {}).get("pick"))
+            if path is None:
+                raise ReelError(f"The recording {m.get('use')} is not here.")
+            a, b = moment(m.get("from", 0), clips, total), moment(m.get("to", "end"), clips, total)
+            put(effects.level(hear.sound(path)[int(float(m.get("skip", 0)) * SR):], float(m.get("volume", -19)))[:max(0, int((b - a) * SR))], a, 1.0, True)
     duck = effects.smooth((effects.smooth(talk, .05) > .006).astype(np.float32), .3)
     for m in data["edit"]["music"]:
+        if m.get("voice"):
+            continue
         path = chosen(name, "music", m.get("use", ""), data["music"].get(m.get("use"), {}).get("pick"))
         if path is None:
             raise ReelError(f"The music {m.get('use')} has not been made yet.")
@@ -458,14 +642,17 @@ def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t
     data = load(name)
     clips, total = timeline(name, data)
     W, H = SHAPES[data["shape"]]
+    export = data["edit"].get("export") or {}
     if draft:
         W, H = W // 2, H // 2
-    here = folder(name)
+    elif int(export.get("size") or 1080) == 720:
+        W, H = W * 2 // 3, H * 2 // 3
+    here, top, small = folder(name), layers(name, data, clips, total), export.get("file") == "small"
     work = here / "cut" / "_parts"
     work.mkdir(parents=True, exist_ok=True)
     say("Mixing the sound")
     sound = mix(name, data, clips, total)
-    jobs = [(c, W, H, str(here), str(work / f"{c['number']:03d}.mp4"), data["edit"].get("caption", {}), draft) for c in clips]
+    jobs = [(c, W, H, str(here), str(work / f"{c['number']:03d}.mp4"), data["edit"].get("caption", {}), draft, top, small) for c in clips]
     done = 0
     with ProcessPoolExecutor(max(1, min(4, (os.cpu_count() or 4) // 3))) as pool:
         for _ in pool.map(piece, sorted(jobs, key=lambda j: -j[0]["frames"])):
@@ -486,3 +673,49 @@ def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t
     for c in clips:
         (work / f"{c['number']:03d}.mp4").unlink(missing_ok=True)
     return target
+
+
+# ---------------------------------------------------------------- around the film
+def subtitles(name: str) -> str:
+    """The captions as an .srt file, for YouTube and players."""
+    clock = lambda s: f"{int(s // 3600):02d}:{int(s % 3600 // 60):02d}:{int(s % 60):02d},{int(round(s % 1 * 1000)) % 1000:03d}"
+    out = []
+    for c in timeline(name, load(name))[0]:
+        for text, a, b, *_ in c.get("captions", []) if "card" not in c else []:
+            begin, end = (c["at"] + (min(max(float(t), c["in"]), c["out"]) - c["in"]) / c["speed"] for t in (a, b))
+            if end > begin:
+                out.append(f"{len(out) + 1}\n{clock(begin)} --> {clock(end)}\n{text}\n")
+    return "\n".join(out)
+
+
+def still_of(path: Path, at: float) -> bytes:
+    """One picture of a finished video, for a cover."""
+    cap = cv2.VideoCapture(str(path))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, int(at * FPS)))
+    ok, f = cap.read()
+    cap.release()
+    if not ok:
+        raise ReelError("That moment is not in the video.")
+    return cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 94])[1].tobytes()
+
+
+@lru_cache(maxsize=200)
+def loudness_of(path: Path, changed: float) -> list[int]:
+    """0 to 99, twenty times a second. `changed` only makes a new version of the file count as new."""
+    x, step = np.abs(hear.sound(path)), SR // 20
+    x = x[:len(x) // step * step].reshape(-1, step).max(1) if len(x) >= step else np.zeros(1)
+    return [int(v) for v in np.clip(np.sqrt(x) * 100, 0, 99)]
+
+
+def captions_of(name: str, shot: str, take, begin: float, end: float) -> list[list]:
+    data = load(name)
+    plan = data["shots"].get(shot, {})
+    path = chosen(name, "takes", shot, take or plan.get("take")) if plan else None
+    if path is None:
+        raise ReelError("That shot has not been filmed yet.")
+    heard, line = hear.words(path), str(plan.get("say", "")).strip()
+    if line:
+        captions = hear.lines(hear.place(line, heard, hear.voiced(path)))
+    else:
+        captions = [k for said in hear.phrases(heard) for k in hear.lines(said)]
+    return [k for k in captions if k[2] > begin + .05 and k[1] < end - .05]

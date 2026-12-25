@@ -69,6 +69,51 @@ class Own(unittest.TestCase):
                 director.still_at(name, {"at": .5, "file": bad})
 
 
+class Everything(unittest.TestCase):
+    """One film with every effect in it, really made."""
+    def test_all_of_it_together(self):
+        name = project.create("everything")
+        for shot in ("a", "b"):
+            take(name, shot, 3)
+        for key, color in (("sky", (200, 120, 40)), ("logo", (0, 0, 255))):
+            cv2.imwrite(str(project.next_file(name, "pictures", key, ".png")), np.full((300, 200, 3), color, np.uint8))
+        import subprocess
+
+        import imageio_ffmpeg
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", "sine=frequency=200:duration=2", str(project.next_file(name, "music", "me", ".flac"))], check=True)
+
+        def plan(d):
+            d["shots"] = {"a": {"own": True, "words": "x"}, "b": {"own": True, "words": "x"}}
+            d["pictures"] = {"sky": {"own": True, "words": "x"}, "logo": {"own": True, "words": "x"}}
+            d["music"] = {"me": {"own": True, "words": "x"}}
+            d["edit"] = {"clips": [{"shot": "a", "in": 0, "out": 2, "speed": 2, "flip": True, "fade_in": .2, "captions": [["one two", 0, 1.8]]},
+                                   {"picture": "sky", "seconds": 1, "enter": "dissolve"}, {"shot": "b", "in": .5, "out": 1.5, "speed": .5, "enter": "push"},
+                                   {"card": {"lines": ["End"]}, "seconds": 1, "enter": "black"}],
+                         "sounds": [], "music": [{"use": "me", "from": 0, "to": "end", "voice": True}], "caption": {"style": "one"}, "export": {"size": 720, "file": "small"},
+                         "layers": [{"text": "TITLE\nTWO", "from": 0, "to": [2, .5], "back": "#112233"}, {"picture": "logo", "from": [2, 0], "to": "end", "w": .2, "x": .85, "y": .1},
+                                    {"shot": "b", "in": .5, "from": [3, 0], "to": [3, 1], "w": 1}]}
+        project.change(name, plan)
+        path = edit.render(name)
+        video = cv2.VideoCapture(str(path))
+        self.assertEqual((video.get(3), video.get(4)), (720, 1280))
+        self.assertAlmostEqual(video.get(7) / 24, 1 + 1 + 2 + 1, delta=.1)
+        video.set(cv2.CAP_PROP_POS_FRAMES, 40)          # the still: the logo sits upper right, the sky everywhere else
+        frame = video.read()[1].astype(int)
+        self.assertGreater(frame[128, 612, 2], 200)
+        self.assertGreater(frame[900, 200, 0], 150)
+        self.assertIn("one two", edit.subtitles(name))
+        self.assertGreater(len(edit.still_of(path, 1)), 5000)
+
+        twin = project.duplicate(name)
+        self.assertEqual(len(project.load(twin)["edit"]["clips"]), 4)
+        self.assertEqual(len(project.tries(twin, "takes", "a")), 1)
+
+    def test_a_faster_voice_is_shorter(self):
+        x = np.sin(np.arange(effects.SR * 2) / 20).astype(np.float32)
+        for speed in (.25, .5, 2, 4):
+            self.assertAlmostEqual(len(edit.tempo(x, speed)) / effects.SR, 2 / speed, delta=.15)
+
+
 class Captions(unittest.TestCase):
     def test_each_word_lights_up_in_turn(self):
         clip = {"in": 1.0, "captions": [["one two three", 1.5, 3.0, [1.5, 2.0, 2.5]]]}

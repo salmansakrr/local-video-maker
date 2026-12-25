@@ -121,11 +121,12 @@ def still(name: str, shot: str, second: float | None, key: str) -> Path:
     return target
 
 
-def bring_in(name: str, source: Path, title: str) -> dict:
+def bring_in(name: str, source: Path, title: str, voice: bool = False) -> dict:
     """A file somebody dropped on the page. Phone videos come in every size, speed and rotation, so they are made alike first."""
     from . import hear
     kind = {".mp4": "shot", ".mov": "shot", ".m4v": "shot", ".webm": "shot", ".mkv": "shot", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture",
-            ".mp3": "music", ".wav": "music", ".flac": "music", ".m4a": "music"}.get(source.suffix.lower())
+            ".mp3": "music", ".wav": "music", ".flac": "music", ".m4a": "music", ".ogg": "music"}.get(source.suffix.lower())
+    kind = "music" if voice and kind else kind          # recorded on the page: only the sound counts
     if kind is None:
         raise ReelError("Bring a video, a picture or a song.")
     group, where = {"shot": ("shots", "takes"), "picture": ("pictures", "pictures"), "music": ("music", "music")}[kind]
@@ -137,7 +138,7 @@ def bring_in(name: str, source: Path, title: str) -> dict:
     part = target.with_name("_" + target.name)
     w, h = SHAPES[load(name)["shape"]]
     how = {"shot": ["-vf", f"fps={recipes.FPS},scale={w}:{h}:force_original_aspect_ratio=increase:flags=bicubic,crop={w}:{h},format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"],
-           "picture": ["-frames:v", "1"], "music": ["-ac", "2", "-ar", "48000"]}[kind]
+           "picture": ["-frames:v", "1"], "music": ["-vn", "-ac", "2", "-ar", "48000"]}[kind]
     silent = []
     if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
         sounds = b"Audio:" in subprocess.run([hear.FFMPEG, "-hide_banner", "-i", str(source)], capture_output=True).stderr
@@ -147,7 +148,7 @@ def bring_in(name: str, source: Path, title: str) -> dict:
         part.unlink(missing_ok=True)
         raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])
     part.replace(target)
-    new = {"title": Path(title).stem[:40], "own": True, "words": "Brought in by the person."}
+    new = {"title": Path(title).stem[:40], "own": True, "words": "Brought in by the person."} | ({"voice": True} if voice else {})
     change(name, lambda d: d[group].setdefault(key, new))
     return {"kind": kind, "id": key}
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, computer, config, director, engine, get, jobs, make, models, project
+from . import __version__, computer, config, director, edit, engine, get, jobs, make, models, project
 from .effects import SOUNDS, SR, VOICES
 from .project import ReelError
 
@@ -117,13 +117,17 @@ async def this_computer(request):
     """What this computer is, what suits it, and what is already here."""
     import asyncio
     here = await asyncio.to_thread(computer.look, Path(config.load()["models_dir"]))
-    ready = {}
-    for part in models.SETS:
+    ready, on = {}, await asyncio.to_thread(engine.alive)
+    for part, versions in models.SETS.items():
+        if not on:          # asking an engine that is not there takes a long time, so look at the files
+            whole = next((v["files"] for v in versions.values() if engine.installed() and all(get.present(k) for k in v["files"])), None)
+            ready[part] = {k: models.filename(k) for k in whole} if whole else None
+            continue
         try:
             ready[part] = await asyncio.to_thread(engine.files, part)
         except ReelError:
             ready[part] = None
-    return web.json_response({"computer": here, "advice": models.advise(here), "ready": ready, "engine": await asyncio.to_thread(engine.alive), "installed": engine.installed(), "home": str(config.HOME)})
+    return web.json_response({"computer": here, "advice": models.advise(here), "ready": ready, "engine": on, "installed": engine.installed(), "home": str(config.HOME)})
 
 
 async def new(request):
@@ -187,6 +191,64 @@ async def close(request):
     return web.json_response({"closed": True})
 
 
+async def copy(request):
+    import asyncio
+    return web.json_response({"name": await asyncio.to_thread(project.duplicate, request.match_info["name"])})
+
+
+async def srt(request):
+    import asyncio
+    name = request.match_info["name"]
+    return web.Response(text=await asyncio.to_thread(edit.subtitles, name), content_type="application/x-subrip", charset="utf-8", headers={"Content-Disposition": f'attachment; filename="{name}.srt"'})
+
+
+async def cover(request):
+    import asyncio
+    name = request.match_info["name"]
+    found = project.tries(name, "cut", "reel") or project.tries(name, "cut", "draft")
+    if not found:
+        raise ReelError("Make the video first.")
+    return web.Response(body=await asyncio.to_thread(edit.still_of, found[-1], float(request.query.get("at", 0))), content_type="image/jpeg", headers={"Content-Disposition": f'attachment; filename="{name}-cover.jpg"'})
+
+
+CHOICES = {"whisper": ("small.en", "small", "medium"), "claude_model": ("", "opus", "sonnet", "haiku"), "film_frame": ("full", "hd")}
+
+
+async def settings(request):
+    """The few choices a person may want to make. Nothing else in config.json can be changed from the page."""
+    if request.method == "PUT":
+        body = await request.json()
+        for key, value in body.items():
+            if value not in CHOICES.get(key, ()):
+                raise ReelError("That setting does not exist.")
+        config.save(**body)
+    c = config.load()
+    return web.json_response({k: c[k] for k in CHOICES} | {"projects": str(config.PROJECTS), "models": c["models_dir"], "home": str(config.HOME), "version": __version__})
+
+
+async def wave(request):
+    """How loud a file is, twenty times a second, so the page can draw its sound."""
+    import asyncio
+    name = request.match_info["name"]
+    path = project.inside(project.folder(name), request.query.get("file", ""))
+    if path is None or path.suffix not in (".mp4", ".flac", ".wav", ".mp3"):
+        raise web.HTTPNotFound()
+    return web.json_response(await asyncio.to_thread(edit.loudness_of, path, path.stat().st_mtime), headers={"Cache-Control": "max-age=3600"})
+
+
+async def listen(request):
+    """Writes the captions of one clip from what is really said in it."""
+    import asyncio
+    body = await request.json()
+    return web.json_response({"captions": await asyncio.to_thread(edit.captions_of, request.match_info["name"], str(body.get("shot", "")), body.get("take"), float(body.get("in", 0)), float(body.get("out", 0)))})
+
+
+async def first(request):
+    """Puts one waiting job in front of the others."""
+    line.first(str((await request.json()).get("id", "")))
+    return web.json_response({"ok": True})
+
+
 async def remove(request):
     import asyncio
     name = request.match_info["name"]
@@ -235,7 +297,7 @@ async def bring(request):
         with incoming.open("wb") as out:
             async for block in request.content.iter_chunked(1 << 20):
                 await asyncio.to_thread(out.write, block)
-        return web.json_response(await asyncio.to_thread(make.bring_in, name, incoming, title))
+        return web.json_response(await asyncio.to_thread(make.bring_in, name, incoming, title, request.query.get("voice") == "1"))
     finally:
         incoming.unlink(missing_ok=True)
 
@@ -269,7 +331,8 @@ def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
     app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.post("/api/reels/{name}/listen", listen),
+                    web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app
 

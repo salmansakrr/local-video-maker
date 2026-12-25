@@ -88,6 +88,13 @@ class Jobs:
             self._save()
             return len(hit)
 
+    def first(self, job_id: str) -> None:
+        with self.wake:
+            for j in self.all:
+                if j["id"] == job_id and j["state"] == "waiting":
+                    j["asked"] = min(x["asked"] for x in self.all if x["state"] == "waiting") - 1
+            self._save()
+
     def pause(self, on: bool) -> None:
         """Finishes the job in hand, then leaves the graphics card alone until Continue."""
         with self.wake:

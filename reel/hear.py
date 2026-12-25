@@ -21,10 +21,14 @@ def sound(path: Path, rate: int = SR) -> np.ndarray:
     return np.frombuffer(raw, np.float32).copy()
 
 
-@lru_cache(maxsize=1)
 def _model():
+    return _listener(config.load()["whisper"])
+
+
+@lru_cache(maxsize=1)
+def _listener(name: str):
     from faster_whisper import WhisperModel
-    c = config.load()
+    c = {**config.load(), "whisper": name}
     return WhisperModel(c["whisper"], device="cpu", compute_type="int8", download_root=str(Path(c["models_dir"]) / "whisper"))
 
 
@@ -55,7 +59,7 @@ def voiced(path: Path) -> list[tuple[float, float]]:
 
 
 def plain(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9']+", text.lower().replace("’", "'"))
+    return re.findall(r"[^\W_']+(?:'[^\W_]+)*|'[^\W_]+", text.lower().replace("’", "'"))
 
 
 NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}

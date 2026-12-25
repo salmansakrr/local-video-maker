@@ -25,8 +25,8 @@ const number = f => Number(f.replace(/\.\w+$/, '').split('_').pop());
 const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
 
 /* saving: the plan is one file, written a moment after the last change */
-const write = guard(async () => { clearTimeout(waiting); waiting = null; const d = await api(`/reels/${R.name}`, { plan: R.plan, seen: R.changed }, 'PUT'); R.changed = d.changed; R.problems = d.problems; });
-function save(now) { history_.mark(); clearTimeout(waiting); if (now) return write(); waiting = setTimeout(write, 500); }
+const write = guard(async () => { clearTimeout(waiting); waiting = null; const mine = R, d = await api(`/reels/${mine.name}`, { plan: mine.plan, seen: mine.changed }, 'PUT'); mine.changed = d.changed; mine.problems = d.problems; saved(); });
+function save(now) { history_.mark(); clearTimeout(waiting); if (now) return write(); waiting = setTimeout(write, 500); saved(); }
 const work = guard(async (kind, items = []) => { if (waiting) await write(); const d = await api(`/reels/${R.name}/work`, { kind, items }); if (!d.jobs.length) toast('Everything is already there.'); poll(); });
 const NAMES = { draw: 'Drawing', film: 'Filming', music: 'Making music', firstcut: 'First cut', cut: 'Making the video', draft: 'Making a draft', watch: 'Watching it', watchtake: 'Checking' };
 
@@ -35,7 +35,7 @@ async function poll() {
   try {
     S = await api('');
     const busy = S.jobs.filter(j => ['waiting', 'working', 'stopping'].includes(j.state)), first = !poll.ran; poll.ran = true;
-    offline = false; bar(); getting();
+    offline = false; bar(); getting(); jobList();
     const ended = S.jobs.filter(j => ['done', 'failed'].includes(j.state) && !finished.has(j.id));
     ended.forEach(j => finished.add(j.id));
     if (!first) for (const j of ended) { if (j.state === 'failed') toast(`${NAMES[j.kind]} ${j.item}: ${j.note}`); else if (j.kind === 'firstcut' && j.result.notes.length) toast(j.result.notes.join(' ')); }
@@ -66,17 +66,26 @@ setInterval(move, 1000);
 /* a model on its way: seen from every page */
 const GB = n => (n / 1e9).toFixed(1), pace = f => f.speed ? `${(f.speed / 1e6).toFixed(1)} MB a second, ${span((f.size - f.have) / f.speed)} left` : 'Measuring the speed';
 function getting() { const g = S.getting; $('getting').hidden = !g || !!(g.note && !g.name); if (!g || !g.name) return; $('gettext').textContent = `Downloading ${g.files > 1 ? `${g.files} files` : 'a model'}: ${GB(g.have)} of ${GB(g.size)} GB${g.speed ? `, ${span((g.size - g.have) / g.speed)} left` : ''}`; $('getfill').style.width = 100 * g.have / g.size + '%'; $('getting').title = `${g.name}\n${pace(g)}`; }
+/* everything the studio is making, was making, or will make */
+const STATE = { waiting: 'Waits', working: 'Now', stopping: 'Stopping', done: 'Done', failed: 'Did not work', stopped: 'Stopped' };
+function jobList() {
+  const n = $('jobs'), open_ = S.jobs.filter(j => ['waiting', 'working', 'stopping'].includes(j.state)); $('workcount').textContent = open_.length ? String(open_.length) : ''; if (n.hidden) return;
+  const old = S.jobs.filter(j => !open_.includes(j)).slice(-14).reverse(), title_ = j => S.reels.find(r => r.name === j.reel)?.title || j.reel, key = JSON.stringify([S.paused, open_, old].flat().map(j => j && [j.id, j.state, j.note])); if (n.dataset.key === key) return; n.dataset.key = key;
+  const line = j => el('div', { class: 'job ' + j.state }, el('div', {}, el('b', {}, `${NAMES[j.kind]}${j.item ? ` ${j.item}` : ''}`), el('small', { class: 'soft' }, `${title_(j)}  ·  ${j.state === 'working' && j.note && j.note !== 'working' ? j.note : STATE[j.state] || j.state}${j.state === 'done' && j.took ? ` in ${span(j.took)}` : ''}`), j.state === 'failed' && el('small', { class: 'bad' }, j.note)),
+    j.state === 'waiting' && open_.filter(k => k.state === 'waiting')[0] !== j && btn('Do first', guard(async () => { await api('/first', { id: j.id }); poll(); }), 'plain'), ['waiting', 'working'].includes(j.state) && btn('Cancel', guard(async () => { await api('/stop', { id: j.id }); poll(); }), 'plain'), ['failed', 'stopped'].includes(j.state) && btn('Try again', guard(async () => { await api(`/reels/${j.reel}/work`, { kind: j.kind, items: j.item ? [j.item] : [] }); poll(); }), 'plain'));
+  n.replaceChildren(el('div', { class: 'row' }, el('h2', {}, 'Work'), el('span', { class: 'grow' }), open_.length ? btn(S.paused ? 'Go on' : 'Pause', guard(async () => { await api('/pause', { on: !S.paused }); poll(); }), 'plain') : '', btn('Close', () => { n.hidden = true; }, 'plain')), S.paused ? el('p', { class: 'soft' }, 'Drawing, filming and music are paused. Cutting and checking go on.') : '', ...(open_.length ? open_.sort((a, b) => (a.state === 'waiting') - (b.state === 'waiting') || a.asked - b.asked).map(line) : [el('p', { class: 'soft' }, 'Nothing is being made.')]), old.length ? el('h3', {}, 'Before') : '', ...old.map(line));
+}
 let films = true;
 async function engine() { const n = $('engine'); try { const e = await api('/engine'); films = !!(e.engine || e.installed); if ($('films')) $('films').hidden = films; n.className = 'engine' + (e.engine ? ' on' : ''); n.textContent = e.engine ? 'Video engine ready' : e.installed ? 'Video engine starts when you film' : 'Editing only: no video engine here'; } catch { n.textContent = ''; } setTimeout(engine, 30000); }
 
 /* ---- bringing in your own files ---- */
-const send = (name, file, told) => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('POST', `/api/reels/${name}/bring?file=${encodeURIComponent(file.name)}`); x.setRequestHeader('X-Reel', '1');
+const send = (name, file, told, more = '') => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('POST', `/api/reels/${name}/bring?file=${encodeURIComponent(file.name)}${more}`); x.setRequestHeader('X-Reel', '1');
   x.upload.onprogress = e => told(e.loaded < e.total ? `Bringing in ${file.name}: ${Math.round(100 * e.loaded / e.total)}%` : `Getting ${file.name} ready`); x.onerror = () => no(new Error(`${file.name} did not arrive.`));
   x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch { } x.status < 300 ? ok(d) : no(new Error(d.error || `${file.name} could not be used.`)); }; x.send(file); });
 const bring = guard(async files => { files = [...files]; if (!files.length) return; let name = R?.name; if (!name) name = (await api('/reels', { title: files[0].name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').slice(0, 40) + (/[a-z0-9]/i.test(files[0].name.replace(/\.\w+$/, '')) ? '' : 'My reel'), shape: 'tall' }).catch(() => api('/reels', { title: `My reel ${new Date().toISOString().slice(5, 16).replace(/[-T:]/g, ' ')}`, shape: 'tall' }))).name;
   let shots = 0; for (const f of files) { try { if ((await send(name, f, toast)).kind === 'shot') shots++; } catch (e) { toast(e.message); } }
-  if (R?.name === name) await open(name, true); else { wanted = 'edit'; location.hash = name; await new Promise(r => setTimeout(r, 400)); }
-  if (shots && R && !R.plan.edit.clips.length) { tab = 'edit'; toast('Listening, cutting the silences and writing the captions'); await work('firstcut'); draw(); } else if (shots) toast('They are under Shots. Press “New first cut” to use them.'); });
+  if (R?.name === name) await open(name, true); else { wanted = 'edit'; shelf_ = 'media'; location.hash = name; await new Promise(r => setTimeout(r, 400)); }
+  if (shots && R && !R.plan.edit.clips.length) { tab = 'edit'; toast('Listening, cutting the silences and writing the captions'); await work('firstcut'); draw(); } else if (shots) toast('They are under Media now. Press one to add it.'); });
 const chooser = multiple => { const n = el('input', { type: 'file', accept: 'video/*,image/*,audio/*', hidden: true, onchange: () => { bring(n.files); n.value = ''; } }); n.multiple = multiple; return n; };
 let over = 0;
 addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { over++; $('drop').hidden = false; } });
@@ -98,7 +107,7 @@ function home() {
 async function title(text) { const base = text.replace(/[^\p{L}\p{N}' ]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 6).join(' ') || 'My film', latin = /[a-z0-9]/i.test(base) ? base : 'My film', taken = new Set(S.reels.map(r => r.title)); let t = latin, n = 2; while (taken.has(t)) t = `${latin} ${n++}`; return t; }
 const pays = () => !C.here ? 'To make films from a sentence you need Claude Code on this computer (claude.com/claude-code). Your own videos work without it.' : !C.ready ? 'Claude Code is here, but nobody is signed in. Run “claude” once in a terminal.' : C.pays === 'credit' ? 'Claude writes and directs. This uses your Claude API credit; the cost is shown beside each film.' : 'Claude writes and directs, on your own Claude plan. Everything else happens on this computer.';
 function shelves(fresh) { const box = $('shelf'); if (!box) return; const key = JSON.stringify(S.reels.map(r => [r.name, r.title, r.filmed, r.done, r.claude, r.error])); if (!fresh && box.dataset.key === key) return; box.dataset.key = key;
-  box.replaceChildren(...S.reels.map(r => el('button', { class: 'can', type: 'button', onclick: () => location.hash = r.name }, el('div', { class: 'frame' }, cover(r)), el('span', {}, el('span', { class: 'tape' }, r.title)), el('small', {}, r.error || (r.claude ? 'Claude is working on it' : r.done ? 'Finished' : r.shots ? `${r.filmed} of ${r.shots} shots` : 'Just an idea'))))); }
+  box.replaceChildren(...S.reels.map(r => el('div', { class: 'canbox' }, el('details', { class: 'menu' }, el('summary', { 'aria-label': `More about ${r.title}` }, '⋯'), el('div', {}, btn('Duplicate', guard(async () => { const d = await api(`/reels/${r.name}/copy`, {}); location.hash = d.name; }), 'plain'), btn('Take off the shelf', guard(async () => { if (!confirm(`Take “${r.title}” off the shelf? Its folder is moved to “removed”, not deleted.`)) return; await api(`/reels/${r.name}`, {}, 'DELETE'); poll(); }), 'plain'))), el('button', { class: 'can', type: 'button', onclick: () => location.hash = r.name }, el('div', { class: 'frame' }, cover(r)), el('span', {}, el('span', { class: 'tape' }, r.title)), el('small', {}, r.error || (r.claude ? 'Claude is working on it' : r.done ? 'Finished' : r.shots ? `${r.filmed} of ${r.shots} shots` : 'Just an idea')))))); }
 const covers = {};
 function cover(r) { const box = el('span', {}, r.done || r.filmed ? '' : 'Nothing filmed yet'); (covers[r.name + r.filmed + r.done] ||= api(`/reels/${r.name}`).catch(() => null)).then(d => { if (!d) return; const cut = d.files.cut.reel?.at(-1), take = Object.values(d.files.takes).find(t => t.length)?.at(-1), pic = Object.values(d.files.pictures).find(p => p.length)?.at(-1); if (cut || take) box.replaceWith(el('video', { src: `/files/${r.name}/${cut ? 'cut/' + cut : 'takes/' + take}#t=0.5`, muted: true, preload: 'metadata' })); else if (pic) box.replaceWith(el('img', { src: `/files/${r.name}/pictures/${pic}`, alt: '' })); }); return box; }
 
@@ -109,34 +118,53 @@ const open = guard(async (name, keep) => {
   keep ? history_.mark(true) : history_.clear(); draw(); talkTo(name);
 });
 function draw() {
-  stopPlayer();
-  const p = R.plan, count = k => Object.values(R.files[k]).filter(f => f.length).length, y = scrollY, files = chooser(true);
+  stopPlayer(); board = null;
+  const p = R.plan, count = k => Object.values(R.files[k]).filter(f => f.length).length, y = scrollY, bench = tab === 'edit';
   const tabs = [['idea', 'Story'], ['pictures', 'Pictures', `${count('pictures')}/${Object.keys(p.pictures).length}`], ['shots', 'Shots', `${count('takes')}/${Object.keys(p.shots).length}`], ['edit', 'Edit', p.edit.clips.length || ''], ['watch', 'Watch']];
-  const todo = count('pictures') < Object.keys(p.pictures).length || count('takes') < Object.keys(p.shots).length || count('music') < Object.keys(p.music).length;
-  const name = el('input', { class: 'title', 'aria-label': 'Title' }); name.value = p.title || R.name; name.oninput = () => { p.title = name.value; save(); };
-  let room = $('room'); if (!room || room.dataset.reel !== R.name) { room = el('div', { class: 'room', id: 'room' }, el('div', { class: 'work', id: 'work' }), el('aside', { class: 'claude', id: 'claude', 'aria-label': 'Claude' })); room.dataset.reel = R.name; main.replaceChildren(room); }
+  const todo = count('pictures') < Object.keys(p.pictures).length || count('takes') < Object.keys(p.shots).length || Object.keys(p.music).some(k => !(R.files.music[k] || []).length);
+  const name = el('input', { class: 'title', 'aria-label': 'Title of the film' }); name.value = p.title || R.name; name.oninput = () => { p.title = name.value; save(); };
+  let room = $('room'); if (!room || room.dataset.reel !== R.name) {
+    const side_ = (k, t) => el('button', { type: 'button', role: 'tab', 'data-k': k, onclick: () => { right_ = k; rightSide(); } }, t);
+    room = el('div', { class: 'room', id: 'room' }, el('div', { class: 'work', id: 'work' }), el('aside', { class: 'right', id: 'right' }, el('div', { class: 'tabs', id: 'rtabs', role: 'tablist', hidden: true }, side_('claude', 'Claude'), side_('change', 'Change')), el('div', { class: 'claude', id: 'claude', 'aria-label': 'Claude' }), el('div', { class: 'inspect', id: 'inspect', hidden: true }))); room.dataset.reel = R.name; main.replaceChildren(room); }
+  room.classList.toggle('bench', bench); document.body.classList.toggle('benching', bench);
   $('work').replaceChildren(
-    el('div', { class: 'head' }, name, el('div', { class: 'row' }, btn('Bring in files', () => files.click()), files, todo && btn('Make everything missing', () => work('all'), tab === 'edit' ? '' : 'main'))),
-    el('div', { class: 'steps', role: 'tablist' }, tabs.map(([k, t, n]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; draw(); } }, t, n ? el('b', { class: 'num' }, String(n)) : null))),
+    el('div', { class: 'head' }, name, el('div', { class: 'steps', role: 'tablist' }, tabs.map(([k, t, n]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; draw(); } }, t, n ? el('b', { class: 'num' }, String(n)) : null))),
+      el('div', { class: 'row' }, el('small', { class: 'soft', id: 'saved', role: 'status' }, 'Saved'), todo && !bench && btn('Make everything missing', () => work('all'), 'main'), btn('Export', exportBox, todo && !bench ? '' : 'main'))),
     R.problems.length ? el('div', { class: 'warn' }, 'Fix these before drawing or filming', el('ul', {}, R.problems.map(t => el('li', {}, t)))) : '',
     { idea, pictures, shots, edit, watch }[tab]());
-  scrollTo(0, y);
+  rightSide(); scrollTo(0, y);
 }
+const saved = () => { const n = $('saved'); if (n) n.textContent = waiting ? 'Saving' : 'Saved'; };
 const field = (label, obj, key, more = {}) => { const { area, number: num, after, ...rest } = more, n = area ? el('textarea', { rows: area, ...rest }) : el('input', { type: num ? 'number' : 'text', ...rest }); n.value = obj[key] ?? ''; n.addEventListener('input', () => { obj[key] = num ? (n.value === '' ? undefined : Number(n.value)) : n.value; after ? after() : save(); }); return el('label', {}, label, n); };
 
-function idea() { const i = R.plan.idea ||= {}; return el('div', { class: 'idea' }, field('What stops the thumb in the first second', i, 'hook', { area: 2 }), field('The story, beat by beat', i, 'story', { area: 7 }), field('What people should feel', i, 'feeling'), field('The one thing they should remember', i, 'point'), field('The look of every shot', R.plan, 'look', { area: 3 }), field('Never show', R.plan, 'avoid', { area: 2 }), el('div', { class: 'row' }, btn('Take this film off the shelf', guard(async () => { if (!confirm(`Take “${R.plan.title || R.name}” off the shelf? Its folder is moved to “removed”, not deleted.`)) return; const name = R.name; stopPlayer(); clearTimeout(talkTimer); main.replaceChildren(); R = null; try { await api(`/reels/${name}`, {}, 'DELETE'); } finally { location.hash = ''; poll(); } }), 'plain'))); }
+function idea() { const i = R.plan.idea ||= {}; return el('div', { class: 'idea' }, field('What stops the thumb in the first second', i, 'hook', { area: 2 }), field('The story, beat by beat', i, 'story', { area: 7 }), field('What people should feel', i, 'feeling'), field('The one thing they should remember', i, 'point'), field('The look of every shot', R.plan, 'look', { area: 3 }), field('Never show', R.plan, 'avoid', { area: 2 }), pickOne('Shape', R.plan.shape, [['tall', 'Tall, for phones (9:16)'], ['wide', 'Wide (16:9)'], ['square', 'Square (1:1)']], v => { if (Object.values(R.files.takes).some(f => f.length) && !confirm('What is already drawn and filmed keeps its old shape and gets cropped. Change it?')) return draw(); R.plan.shape = v; save(); draw(); }), el('div', { class: 'row' }, btn('Take this film off the shelf', guard(async () => { if (!confirm(`Take “${R.plan.title || R.name}” off the shelf? Its folder is moved to “removed”, not deleted.`)) return; const name = R.name; stopPlayer(); clearTimeout(talkTimer); main.replaceChildren(); R = null; try { await api(`/reels/${name}`, {}, 'DELETE'); } finally { location.hash = ''; poll(); } }), 'plain'))); }
 
 function item(kind, id, plan, face, job, extra) {
   const group = { pictures: 'pictures', takes: 'shots' }[kind], all = R.files[kind][id] || [], key = kind === 'takes' ? 'take' : 'pick', now = pick(kind, id, plan[key]);
   const first = kind === 'takes' && R.plan.pictures[plan.picture], opening = first && pick('pictures', plan.picture, first.pick);          // an unfilmed shot shows the picture it will open on
   const busy = S.jobs.find(j => j.reel === R.name && j.item === id && j.kind === job && ['waiting', 'working'].includes(j.state));
-  return el('article', { class: 'item' }, el('div', { class: 'frame ' + (R.plan.shape === 'tall' ? '' : R.plan.shape) }, now ? face(src(kind, now)) : [opening && el('img', { class: 'soon', src: src('pictures', opening), alt: '' }), el('span', {}, busy ? (busy.state === 'working' ? NAMES[job] : 'Waiting its turn') : 'Not made yet')]), el('div', {}, el('span', { class: 'tape' }, plan.title || id)),
+  return el('article', { class: 'item', 'data-item': id }, el('div', { class: 'frame ' + (R.plan.shape === 'tall' ? '' : R.plan.shape) }, now ? face(src(kind, now)) : [opening && el('img', { class: 'soon', src: src('pictures', opening), alt: '' }), el('span', {}, busy ? (busy.state === 'working' ? NAMES[job] : 'Waiting its turn') : 'Not made yet')]), el('div', {}, el('span', { class: 'tape' }, plan.title || id)),
     all.length > 1 && el('div', { class: 'tries', role: 'group', 'aria-label': 'Versions' }, all.map(f => el('button', { type: 'button', 'aria-pressed': String(f === now), 'aria-label': `Version ${number(f)}`, onclick: () => { R.plan[group][id][key] = number(f); save(); draw(); } }, String(number(f))))),
-    extra, plan.own ? null : [field('Words', plan, 'words', { area: 5 }), el('div', { class: 'row' }, btn(now ? 'Try another' : { draw: 'Draw it', film: 'Film it' }[job], () => work(job, [id]), '', { disabled: !!busy }))]);
+    extra, el('div', { class: 'row' }, plan.own ? null : [btn(now ? 'Try another' : { draw: 'Draw it', film: 'Film it' }[job], () => work(job, [id]), now ? '' : 'main', { disabled: !!busy })], now && kind === 'takes' && !plan.own && btn('Check it', () => work('watchtake', [id]), 'plain', { title: 'Listens to what is said and looks for cuts and frozen parts' }), btn('Remove', () => { const used = kind === 'takes' ? R.plan.edit.clips.some(c => c.shot === id) : R.plan.edit.clips.some(c => c.picture === id) || Object.values(R.plan.shots).some(s => s.picture === id) || Object.values(R.plan.pictures).some(p => p.from?.includes(id)); if (used) return toast(`${plan.title || id} is still used in the film.`); delete R.plan[group][id]; save(); draw(); toast('Removed from the plan. The files stay in the folder, and Undo on the Edit page brings it back.'); }, 'plain')), checked_(id, kind));
 }
+/* what the check of one take found */
+const checked_ = (id, kind) => { const j = kind === 'takes' && S.jobs.findLast(j => j.reel === R.name && j.item === id && j.kind === 'watchtake' && j.state === 'done'), w = j && j.result; if (!w) return null; const bad = w.wrong || []; return el('p', { class: 'soft' }, bad.length ? bad.join(' ') : `Nothing broken.${w.heard ? ` Heard: “${Array.isArray(w.heard) ? w.heard.map(h => h[1] || h.word || h).join(' ') : w.heard}”` : ''}`); };
+const addNew = (group, base, plan) => { const id = freshId(group, base); R.plan[group][id] = plan; save(); draw(); setTimeout(() => { const n = document.querySelector(`[data-item="${id}"] textarea, [data-item="${id}"] input`); n?.scrollIntoView({ block: 'center' }); n?.focus(); }); };
 const empty = text => el('p', { class: 'say' }, text);
-function pictures() { const e = Object.entries(R.plan.pictures); return e.length ? el('div', { class: 'wall' }, e.map(([id, p]) => item('pictures', id, p, u => el('img', { src: u, alt: p.words || id, loading: 'lazy' }), 'draw', p.from?.length ? el('p', { class: 'soft' }, 'Drawn from ' + p.from.map(f => R.plan.pictures[f]?.title || f).join(' and ')) : null))) : empty('No pictures yet. Every filmed shot opens on a picture, so faces and places stay the same. Tell Claude your idea and it plans them, or bring in your own.'); }
-function shots() { const e = Object.entries(R.plan.shots); return e.length ? el('div', { class: 'wall' }, e.map(([id, s]) => item('takes', id, s, u => el('video', { src: u + '#t=0.1', controls: true, preload: 'metadata', playsInline: true }), 'film', el('p', { class: 'soft' }, s.own ? 'Your own video' : [s.say ? `“${s.say}”` : 'Nobody speaks', `${s.seconds || 4} s`].join('  ·  '))))) : empty('No shots yet. Tell Claude your idea, or drop your own videos anywhere on this page.'); }
+function pictures() {
+  const e = Object.entries(R.plan.pictures), others = id => [['', 'Nothing'], ...e.filter(([k]) => k !== id).map(([k, p]) => [k, p.title || k])];
+  const fields = (id, p) => p.own ? null : [field('Name', p, 'title'), field('What is in the picture', p, 'words', { area: 5 }), [0, 1].slice(0, (p.from?.length || 0) + 1).map(i => pickOne(i ? 'and' : 'Same face or place as', p.from?.[i] || '', others(id), v => { const f = [...p.from || []]; v ? f[i] = v : f.splice(i, 1); p.from = f.filter(Boolean); if (!p.from.length) delete p.from; save(); draw(); }))];
+  return el('div', {}, el('div', { class: 'intro' }, el('p', { class: 'say' }, 'Every filmed shot opens on a picture, so faces and places stay the same. Claude plans them for you, or make your own.'), el('div', { class: 'row' }, btn('New picture', () => addNew('pictures', 'picture', { title: 'New picture', words: '' })), bringButton())), el('div', { class: 'wall' }, e.map(([id, p]) => item('pictures', id, p, u => el('img', { src: u, alt: p.words || id, loading: 'lazy' }), 'draw', fields(id, p)))));
+}
+const bringButton = () => { const files = chooser(true); return el('span', {}, btn('Bring in files', () => files.click()), files); };
+/* the actor only speaks what stands in quotes in the description, so the two always go together */
+const speak = (s, was) => { const line = (s.say || '').trim(), words = s.words || '', old = was && `"${was}"`; s.words = old && words.includes(old) ? line ? words.replace(old, `"${line}"`) : words.replace(/[^.]*$/, w => w.includes(old) ? '' : w).replace(old, '') : line && !words.includes(line) ? `${words.trim()}${words.trim() ? ' ' : ''}The person says clearly: "${line}"` : words; };
+function shots() {
+  const e = Object.entries(R.plan.shots), pics = [['', 'No picture'], ...Object.entries(R.plan.pictures).map(([k, p]) => [k, p.title || k])];
+  const fields = (id, s) => { if (s.own) return el('p', { class: 'soft' }, 'Your own video'); let was = s.say || ''; const words = field('What happens', s, 'words', { area: 5 }), say = field('What is said, word for word', s, 'say', { after: () => { speak(s, was); was = s.say.trim(); words.querySelector('textarea').value = s.words; save(); } });
+    return [field('Name', s, 'title'), el('div', { class: 'grid' }, pickOne('Opens on', s.picture || '', pics, v => { v ? s.picture = v : delete s.picture; save(); draw(); }), pickOne('Seconds', String(s.seconds || 4), [2, 3, 4, 5, 6].map(n => [String(n), String(n)]), v => { s.seconds = Number(v); save(); })), say, words]; };
+  return el('div', {}, el('div', { class: 'intro' }, el('p', { class: 'say' }, 'A shot is two to six seconds. About two and a half spoken words fit in a second.'), el('div', { class: 'row' }, btn('New shot', () => addNew('shots', 'shot', { title: 'New shot', words: '', say: '', seconds: 4, ...(pics[1] ? { picture: pics.at(-1)[0] } : {}) })), bringButton())), el('div', { class: 'wall' }, e.map(([id, s]) => item('takes', id, s, u => el('video', { src: u + '#t=0.1', controls: true, preload: 'metadata', playsInline: true }), 'film', fields(id, s)))));
+}
 
 /* ---- watching ---- */
 function watch() {
@@ -162,6 +190,8 @@ const machine = guard(async () => {
     ...a.notes.map(n => el('p', { class: 'say' }, n)), el('div', { id: 'install' }), el('div', { id: 'models' }));
   installer(need, a);
   modelList(a);
+  const s = await api('/settings'), set = k => guard(async v => { await api('/settings', { [k]: v }, 'PUT'); toast('Kept.'); });
+  main.append(el('div', { class: 'panel settings' }, el('h2', {}, 'Settings'), pickOne('Listening, for captions and silences', s.whisper, [['small.en', 'English'], ['small', 'Every language'], ['medium', 'Every language, better and slower']], set('whisper')), el('p', { class: 'soft' }, 'The first time a new one is used, it downloads itself (0.5 to 1.5 GB).'), pickOne('Claude', s.claude_model, [['', 'As set in Claude Code'], ['opus', 'Opus, the best writer'], ['sonnet', 'Sonnet, quicker and cheaper'], ['haiku', 'Haiku, the cheapest']], set('claude_model')), pickOne('Filming size', s.film_frame, [['full', 'Full HD'], ['hd', 'HD, about twice as fast']], set('film_frame')), el('p', { class: 'soft' }, `Films are kept in ${s.projects}. Version ${s.version}.`)));
 });
 /* the button that installs what is missing */
 let installTimer = null;
@@ -189,9 +219,9 @@ const modelList = guard(async a => {
 function begin() {
   $('computer').onclick = $('getting').onclick = () => location.hash = '/computer';
   $('nowgo').onclick = () => { const n = S.now; if (!n) return; tab = { draw: 'pictures', film: 'shots', watchtake: 'shots', watch: 'watch' }[n.kind] || 'edit'; if (R?.name === n.reel) draw(); else { wanted = tab; location.hash = n.reel; } };
-  $('home').onclick = () => location.hash = '';
+  $('home').onclick = () => location.hash = ''; $('worklist').onclick = () => { $('jobs').hidden = !$('jobs').hidden; $('jobs').dataset.key = ''; jobList(); };
   $('pause').onclick = guard(async () => { await api('/pause', { on: !S.paused }); poll(); });
-  const route = () => { const name = decodeURIComponent(location.hash.slice(1)); stopPlayer(); if (name === '/computer') { R = null; machine(); } else if (/^[a-z0-9][a-z0-9-]*$/.test(name)) open(name); else { R = null; home(); } };
+  const route = () => { document.body.classList.remove('benching'); const name = decodeURIComponent(location.hash.slice(1)); stopPlayer(); if (name === '/computer') { R = null; machine(); } else if (/^[a-z0-9][a-z0-9-]*$/.test(name)) open(name); else { R = null; home(); } };
   addEventListener('hashchange', route); addEventListener('beforeunload', () => waiting && write());
   poll().then(route); engine(); api('/claude').then(c => { C = c; if ($('pays')) $('pays').textContent = pays(); }).catch(() => { });
 }

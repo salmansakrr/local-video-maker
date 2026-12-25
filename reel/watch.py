@@ -108,11 +108,11 @@ def _covered(name: str, path: Path) -> list[str]:
             y = float(c.get("label_y", .125))
             spots.append((f"The label '{c['label']}'", c["in"] + .5, y, y + .056))
         for what, when, top, bottom in spots:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int((c["at"] + when - c["in"]) * 24))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int((c["at"] + (when - c["in"]) / c["speed"]) * 24))
             ok, frame = cap.read()
             for _, ft, _, fb in faces(frame) if ok else []:
                 if min(bottom, fb - (fb - ft) * .06) - max(top, ft) > .012:
-                    out.append(f"{what} at {c['at'] + when - c['in']:.1f} s is over a face. Change its height.")
+                    out.append(f"{what} at {c['at'] + (when - c['in']) / c['speed']:.1f} s is over a face. Change its height.")
                     break
     cap.release()
     return out
