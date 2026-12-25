@@ -105,7 +105,7 @@ You can also open the studio on your phone at home, with a code. That is off unt
 
 A calendar for all your channels, with a month, a week, a board and your results. Every channel has its own posting times; drop a video on a free one, or let the plan fill them. Each place gets its own title and words, which Claude can write after watching the film.
 
-- **By hand, free:** the studio reminds you when it is time. The video and the words are ready to take along, on your phone too, and the whole plan goes into your calendar app.
+- **By hand, free:** the studio reminds you ten minutes before, when it is time, and again until it is out. Missed one? One button moves the whole plan along. The video and the words are ready to take along, on your phone too, and the whole plan goes into your calendar app.
 - **By itself:** hand a video over ahead of time and it goes online on YouTube, TikTok, Instagram and Facebook at its hour, even when your computer is off. This runs through [upload-post.com](https://www.upload-post.com), a company of its own, with your account and key. Their free plan had 10 uploads a month without TikTok when we looked on 25 December 2026. You see every word and every account before you say yes, and you can take it back until it goes out. Claude cannot press that button.
 
 ## What it cannot do

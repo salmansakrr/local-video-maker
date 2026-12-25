@@ -1026,16 +1026,45 @@ class Posting(unittest.TestCase):
             post.connect("wrong-key-0123456789abcdef")
         self.assertEqual(keys.get("post"), self.key)          # a wrong one does not push out the good one
 
-    def test_the_reminder_rings_once(self):
+    def test_the_reminder_comes_back_until_it_is_out(self):
         from datetime import datetime, timedelta
-        planner.set_post({"id": self.id, "date": (datetime.now() - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M")})
+        at = datetime.now().replace(second=0, microsecond=0) - timedelta(minutes=2)
+        planner.set_post({"id": self.id, "date": at.strftime("%Y-%m-%dT%H:%M")})
         with unittest.mock.patch.object(config, "load", lambda: {"remind": False}):
             post.remind()
         self.assertEqual(self.told, [])
         for _ in range(2):
             post.remind()
         self.assertEqual(len(self.told), 1)
-        self.assertIn("One", self.told[0][0])
+        self.assertIn("Time to post: One", self.told[0][0])
+        rings = lambda minutes: [r for _, r in post.due(planner.load(), at + timedelta(minutes=minutes))]
+        self.assertEqual([rings(m) for m in (14, 16, 300, 60 * 25)], [[], [3], [6], []])
+        planner.mark(self.id, told=self.one()["date"])          # from the version that rang once
+        self.assertEqual([rings(m) for m in (1, 16)], [[], [3]])
+        planner.set_post({"id": self.id, "reel": ""})          # no film yet: said once, not six times
+        self.assertEqual(rings(16), [])
+        planner.set_post({"id": self.id, "stage": "posted", "reel": self.name})
+        self.assertEqual(rings(16), [])
+
+    def test_a_missed_post_moves_the_series_along(self):
+        from datetime import datetime, timedelta
+        now = datetime.now()
+        day = lambda n, at="18:00": f"{(now + timedelta(days=n)).date().isoformat()}T{at}"
+        with self.assertRaisesRegex(ReelError, "Nothing is late"):
+            planner.slide(self.channel)
+        planner.set_post({"id": self.id, "date": day(-1)})
+        for title, date in (("Two", day(1)), ("Three", day(2)), ("All of it", day(3, "12:00"))):
+            planner.set_post({"title": title, "channel": self.channel, "stage": "ready", "date": date})
+        before = planner.load()
+        moves = planner.slide(self.channel, True)["moves"]
+        self.assertEqual(planner.load(), before)          # only looked
+        planner.slide(self.channel)
+        after = {p["title"]: p["date"] for p in planner.load()["posts"]}
+        self.assertEqual({m["title"]: m["to"] for m in moves}, {t: d for t, d in after.items() if d != next(p["date"] for p in before["posts"] if p["title"] == t)})
+        first = next(n for n in (0, 1) if day(n) > now.strftime("%Y-%m-%dT%H:%M"))
+        self.assertEqual([after["One"], after["Two"], after["Three"]], [day(first), day(first + 1), day(first + 2)])
+        self.assertEqual(sorted(after, key=after.get)[:3], ["One", "Two", "Three"])
+        self.assertGreater(after["All of it"], now.strftime("%Y-%m-%dT%H:%M"))
 
     def test_a_video_from_elsewhere(self):
         raw = Path(tempfile.mkdtemp()) / "in.mp4"

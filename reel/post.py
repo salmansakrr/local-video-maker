@@ -320,37 +320,64 @@ def check() -> None:
 
 
 # ---- the reminder ----
-def tell(title: str, text: str) -> None:
-    """A message in the corner of the screen. The words travel as values, never as part of a command."""
+def tell(title: str, text: str, tag: str = "") -> None:
+    """A message in the corner of the screen. The words travel as values, never as part of a command. With a tag it stays until it is answered, and the next one with that tag takes its place."""
     try:
         if sys.platform == "win32":
-            script = ("$x=[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]::GetTemplateContent(1);$t=$x.GetElementsByTagName('text');"
-                      "$null=$t.Item(0).AppendChild($x.CreateTextNode($env:REEL_SAY_1));$null=$t.Item(1).AppendChild($x.CreateTextNode($env:REEL_SAY_2));"
-                      "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($x))")
+            stays = "<actions><action content='Open the plan' activationType='protocol' arguments=''/><action content='Later' activationType='system' arguments='dismiss'/></actions>"
+            script = ("$null=[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];$null=[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom,ContentType=WindowsRuntime];"
+                      "$x=New-Object Windows.Data.Xml.Dom.XmlDocument;"
+                      f"$x.LoadXml(\"<toast{' scenario=' + chr(39) + 'reminder' + chr(39) if tag else ''}><visual><binding template='ToastGeneric'><text/><text/></binding></visual>{stays if tag else ''}</toast>\");"
+                      "$t=$x.GetElementsByTagName('text');$null=$t.Item(0).AppendChild($x.CreateTextNode($env:REEL_SAY_1));$null=$t.Item(1).AppendChild($x.CreateTextNode($env:REEL_SAY_2));"
+                      "$n=[Windows.UI.Notifications.ToastNotification];"
+                      "if($env:REEL_SAY_TAG){$x.GetElementsByTagName('action').Item(0).SetAttribute('arguments',$env:REEL_SAY_URL)};"
+                      "$n=$n::new($x);if($env:REEL_SAY_TAG){$n.Tag=$env:REEL_SAY_TAG};"
+                      "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($n)")
             command, flags = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], {"creationflags": subprocess.CREATE_NO_WINDOW}
         elif sys.platform == "darwin":
             command, flags = ["osascript", "-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a)", "-e", "end run", title, text], {}
         else:
-            command, flags = ["notify-send", "--", title, text], {}
-        subprocess.run(command, env={**os.environ, "REEL_SAY_1": title[:120], "REEL_SAY_2": text[:200]}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, **flags)
+            command, flags = ["notify-send", *(["--urgency=critical"] if tag else []), "--", title, text], {}
+        subprocess.run(command, env={**os.environ, "REEL_SAY_1": title[:120], "REEL_SAY_2": text[:200], "REEL_SAY_TAG": tag[:16], "REEL_SAY_URL": f"{config.URL}/#/plan"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, **flags)
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("No message could be shown: %s", exc)
 
 
-def due(data: dict, now: datetime | None = None) -> list[dict]:
-    """What has to be posted by hand now: its time has come, at most a day ago, and nobody was told yet."""
-    now = now or datetime.now()
-    return [p for p in data["posts"] if p["stage"] != "posted" and len(p["date"]) > 10 and p.get("told") != p["date"] and (p.get("auto") or {}).get("state") not in planner.OUT_THERE
-            and timedelta(0) <= now - datetime.fromisoformat(p["date"]) < timedelta(days=1)]
+RINGS = (-10, 0, 15, 45, 120, 240)          # minutes from the time of a post. One message is easy to miss, so it comes back until the post is out
+
+
+def rung(post: dict) -> int:
+    """How many of the rings of this date are behind us. Another date starts again."""
+    told = post.get("told")
+    if isinstance(told, dict):
+        return told.get("rings", 0) if told.get("date") == post["date"] else 0
+    return 2 if told == post["date"] else 0          # written by an older version, which rang once
+
+
+def due(data: dict, now: datetime | None = None) -> list[tuple[dict, int]]:
+    """What has to be posted by hand, with the number of its ring. A computer that was off rings once for all it slept through, at most a day later. A film that is not finished rings once."""
+    now, found = now or datetime.now(), []
+    for p in data["posts"]:
+        if p["stage"] == "posted" or len(p["date"]) < 11 or (p.get("auto") or {}).get("state") in planner.OUT_THERE:
+            continue
+        past = now - datetime.fromisoformat(p["date"])
+        ring = sum(past >= timedelta(minutes=m) for m in RINGS)
+        if past < timedelta(days=1) and ring > rung(p) and (planner.video(p) or (ring > 1 and rung(p) < 2)):
+            found.append((p, ring))
+    return found
 
 
 def remind() -> None:
     if not config.load().get("remind", True):
         return
-    for post in due(planner.load()):
-        planner.mark(post["id"], told=post["date"])
-        ready = planner.video(post) is not None
-        tell(f"Time to post: {post['title'] or 'your video'}", f"{', '.join(NAMES[k] for k, o in post['out'].items() if o['use'] and not o['done'])}. Open Plan in the studio." if ready else "The film is not finished yet.")
+    for post, ring in due(planner.load()):
+        planner.mark(post["id"], told={"date": post["date"], "rings": ring})
+        name, at = post["title"] or "your video", post["date"][11:]
+        places = ", ".join(NAMES[k] for k, o in post["out"].items() if o["use"] and not o["done"])
+        if planner.video(post) is None:
+            tell(f"Time to post: {name}", "The film is not finished yet.", post["id"])
+        else:
+            tell(f"{'Goes out at ' + at if ring == 1 else 'Time to post' if ring == 2 else 'Still not posted'}: {name}", f"{places}. " + ("The video and the words are ready." if ring < 3 else f"It was planned for {at}. You can still post it now, or move the plan."), post["id"])
 
 
 def begin() -> None:

@@ -71,6 +71,35 @@ def fill(channel: str = "") -> dict:
         return {**_save(data), "given": given}
 
 
+def slide(channel: str, only_look: bool = False) -> dict:
+    """A post was missed: it takes the channel's next time and everything planned after it moves along, so a series stays in order. What was handed over stays where it is."""
+    with _lock:
+        data, now = load(), datetime.now()
+        times = {(d, s["at"]) for c in data["channels"] if c["id"] == channel for s in c.get("slots", []) for d in s["days"]}
+        open_ = sorted((p for p in data["posts"] if p["channel"] == channel and p["stage"] != "posted" and len(p["date"]) > 10 and (p.get("auto") or {}).get("state") not in OUT_THERE), key=lambda p: p["date"])
+        if not open_ or datetime.fromisoformat(open_[0]["date"]) > now:
+            raise ReelError("Nothing is late on this channel.")
+        rest, last, days, moves = {**data, "posts": [p for p in data["posts"] if p not in open_]}, now, 0, []
+        for p in open_:
+            old = datetime.fromisoformat(p["date"])
+            on_time = (old.weekday(), p["date"][11:]) in times
+            to = next_free(rest, channel, last) if on_time else ""
+            if to:
+                last, days = datetime.fromisoformat(to), (datetime.fromisoformat(to).date() - old.date()).days
+            else:          # a time of its own: as many days later as the one before it, and never in the past
+                new = old + timedelta(days=days)
+                while new <= now:
+                    new += timedelta(days=1)
+                to, days = new.strftime("%Y-%m-%dT%H:%M"), (new - old).days
+            if to != p["date"]:
+                moves.append({"id": p["id"], "title": p["title"], "from": p["date"], "to": to})
+        if not only_look:
+            for p in data["posts"]:
+                p["date"] = next((m["to"] for m in moves if m["id"] == p["id"]), p["date"])
+            _save(data)
+        return {**data, "moves": moves}
+
+
 def video(post: dict) -> Path | None:
     """The file that goes out: one that was brought in, or the newest finished version of the film."""
     if post.get("file"):

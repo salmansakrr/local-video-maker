@@ -278,7 +278,7 @@ async def plan(request):
     """The calendar."""
     if request.method == "POST":
         body = await request.json()
-        return web.json_response(plan_view(planner.set_channel(body["channel"]) if isinstance(body.get("channel"), dict) else planner.fill(str(body["fill"])) if "fill" in body else planner.set_post(body.get("post") or {})))
+        return web.json_response(plan_view(planner.set_channel(body["channel"]) if isinstance(body.get("channel"), dict) else planner.fill(str(body["fill"])) if "fill" in body else planner.slide(str(body["slide"]), body.get("look") is True) if "slide" in body else planner.set_post(body.get("post") or {})))
     return web.json_response(plan_view(planner.load()))
 
 
