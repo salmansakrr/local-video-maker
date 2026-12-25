@@ -15,6 +15,7 @@ Times inside a clip are seconds in the TAKE. A moment in the reel is a number of
 """
 from __future__ import annotations
 
+import multiprocessing
 import os
 import subprocess
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
@@ -737,7 +738,8 @@ def render(name: str, draft: bool = False, say: Callable[[str], None] = lambda t
     say(f"Making {len(clips)} clips" if len(clips) != 1 else "Making the clip")
     leave = work / "_stop"          # tells the helpers to leave in the middle of a long clip
     leave.unlink(missing_ok=True)
-    with ProcessPoolExecutor(helpers(W * H), initializer=quietly) as pool:
+    # Every helper starts fresh. On Linux it would be a copy of the studio, and a copy made while the face finder has threads running never wakes up.
+    with ProcessPoolExecutor(helpers(W * H), mp_context=multiprocessing.get_context("spawn"), initializer=quietly) as pool:
         todo = {pool.submit(piece, j) for j in sorted(jobs, key=lambda j: -j[0]["frames"])}
         try:
             while todo:
