@@ -59,19 +59,34 @@ No such card? Install the small part, and bring in clips made anywhere with `ree
 - **Same face in every shot.** Pictures are drawn from a master picture of each person.
 - **A first cut in seconds.** It listens to every shot, trims the silence and writes captions in your spelling, at the moment each word is said.
 - **Point at a mistake.** Stop the video anywhere, press "Something is wrong here", say it in your own words. Claude gets that exact picture and fixes that exact moment.
-- **A real editor.** Tracks for film, titles, voices, music and sounds. Drag, trim, split, copy, undo, snap, zoom. Titles and pictures on top, crossings, speed, zooms, colour, fades, mirrored clips, end cards.
 - **Your voice.** Record it on the page while the film plays. The music goes down by itself while you talk.
 - **Cut by words.** Everything said is on the page. Mark the words you do not want and press Delete: picture and voice go with them.
-- **You see it before it is rendered.** Titles, crossings, captions, music and sounds play along at once.
-- **Captions that light up** word by word, in four styles and any colour, in Latin, Greek, Cyrillic, Arabic and Hebrew letters. Subtitles and a cover picture come out beside the video.
-- **Your own videos too.** Any size, any phone.
+- **Your own videos too.** Any size, any phone, 24, 30 or 60 pictures a second.
 - **It watches the result.** Five stills a second, every word heard, loudness, black or frozen parts, captions over faces.
 - **Do it by hand if you like.** Write your own pictures, shots and tunes on the page. Claude is there when you want it.
 - **It does not give up.** Work waits in line, a stuck shot is restarted, and it goes on after a restart of the computer.
 
+## The editor
+
+You can cut a whole video here without ever asking an AI. Everything plays at once, before anything is rendered.
+
+| | |
+|---|---|
+| **Cutting** | split, trim, slip, copy, choose many, swap a clip and keep its timing, snap, marks, undo, earlier versions |
+| **Quick tools** | cut out the silence, jump cuts, cut to the beat, freeze a picture, a slow moment, 0.25 to 4 times speed, backwards |
+| **Picture** | zoom and turn with keys, steady a shaky shot, split screen, picture in picture, circle, green screen, cover a face or a number plate |
+| **Colour** | twelve filters, light, contrast, warmth, tint, shadows, highlights, darker corners, sharpness, your own `.cube` LUTs |
+| **Effects and crossings** | shake, colour split, tape, dream, old film, blur; dissolve, push, wipe, circle, zoom and more |
+| **Captions** | written from the voice, word by word, ready-made looks, six kinds of letters, any colour, colour emoji, Latin, Greek, Cyrillic, Arabic and Hebrew; `.srt` in and out |
+| **Titles and stickers** | anything can move, grow, turn and fade with keys |
+| **Sound** | record your voice, take out noise, room and phone effects, loudness that changes, music that goes down under talk, sounds |
+| **Out** | up to 4K, 24, 30 or 60, tall, square or wide, GIF, MP3, WAV, subtitles, cover picture. No watermark |
+
+There is also a calendar for what you will post and where, and you can open the studio on your phone at home with a code. That is off until you switch it on.
+
 ## What it cannot do
 
-It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
+It does not post for you, follow a moving face by itself, or open Premiere and CapCut projects. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
 
 ## Fair use
 

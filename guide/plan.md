@@ -36,8 +36,10 @@ edit.clips[]                 in the order they play
   label, label_y             the small white label
   zoom, center               [1, 1.08] pushes in slowly; center [0.5, 0.45] is where it looks
   shake                      [1.2] jolts the picture at 1.2 seconds
-  look                       warm, bright, cold, none
-  voice                      phone, tape
+  look, look_power           see "Colour" in edit.md; power 0 to 1
+  warmth, tint, shadows, highlights, corners      -1 to 1 (corners 0 to 1)
+  effect, effect_power       shake, split, vhs, dream, old, blur
+  voice, clean               clear, phone, tape, echo, hall, deep, high, robot; clean: true takes out fans and hiss
   volume, mute, quiet        quiet is a list of [from, to] to silence
   snow                       true
 
@@ -45,6 +47,7 @@ edit.clips[] as an end card
   card                       lines[], accent, small[], button, note, logo (file in the reel's folder), back, text, color
   seconds                    2.8
 
+edit.layers[]                what lies on top: see "Everything the edit can hold" in edit.md
 edit.voices[]                shot, in, out, at, voice, volume: a voice over another picture, taken from any shot
 edit.sounds[]                play, at, volume
 edit.music[]                 use, from, to, volume (-28), fade [in, out], skip (seconds left out at its start)

@@ -60,6 +60,8 @@ reel still title 3 go_on    keeps the last still of shot 3 as a picture, to go o
 reel firstcut title         writes the edit from the voices: in, out and captions
 reel cut title --draft      a quick look          reel cut title      the real one
 reel watch title            sheets, words, loudness, black or frozen parts, captions over faces
+reel steady title 3         a copy without the shaking; back runs it backwards, cutout takes out a green background
+reel beats title tune       the seconds of the beat, to cut on
 reel jobs | wait | stop title | pause | go
 ```
 

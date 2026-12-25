@@ -12,6 +12,8 @@
   reel pick NAME picture|shot|music id number
   reel add NAME picture|shot|music id FILE      use something you already have
   reel still NAME shot id [--at SECONDS]        keep one still of a take as picture id (the last one, to go on from there)
+  reel back|steady|cutout NAME shot  a copy of a shot: backwards, without the shaking, or without its green background
+  reel beats NAME tune               the seconds on which a tune beats, to cut on
   reel wait [NAME]                   until the work is done    reel jobs | stop NAME | pause | go | close
 """
 from __future__ import annotations
@@ -100,7 +102,7 @@ def main(argv: list[str]) -> int:
         return 0
     words = words or ["open"]          # a double click on reel.cmd opens the page
     cmd, *rest = words
-    need = {"new": 1, "show": 1, "check": 1, "make": 1, "draw": 1, "film": 1, "music": 1, "take": 2, "firstcut": 1, "cut": 1, "watch": 1, "pick": 4, "add": 4, "still": 3, "stop": 1}
+    need = {"new": 1, "show": 1, "check": 1, "make": 1, "draw": 1, "film": 1, "music": 1, "take": 2, "firstcut": 1, "cut": 1, "watch": 1, "pick": 4, "add": 4, "still": 3, "stop": 1, "back": 2, "steady": 2, "cutout": 2, "beats": 2}
     if len(rest) < need.get(cmd, 0):
         raise ReelError(f"'{cmd}' needs more words. See:  reel --help")
     if cmd == "watch" and project.local(rest[0]).is_file():
@@ -131,6 +133,12 @@ def main(argv: list[str]) -> int:
         path = make.still(rest[0], rest[1], float(flags["--at"]) if flags.get("--at") else None, rest[2])
         project.change(rest[0], lambda d: d["pictures"].setdefault(rest[2], {"words": f"A still from shot {rest[1]}."}))
         return show({"added": str(path)})
+    if cmd == "beats":
+        from . import effects, hear
+        path = project.chosen(rest[0], "music", rest[1], project.load(rest[0])["music"].get(rest[1], {}).get("pick"))
+        if path is None:
+            raise ReelError(f"There is no tune called {rest[1]}.")
+        return show({"beats": [round(float(b), 2) for b in effects.beats(hear.sound(path, 16000), 16000)]})
     if cmd == "close":
         try:
             return show(ask("/api/close", {}))
@@ -152,6 +160,9 @@ def main(argv: list[str]) -> int:
     if cmd in ("pause", "go"):
         return show(ask("/api/pause", {"on": cmd == "pause"}))
     kinds = {"make": "all", "draw": "draw", "film": "film", "music": "music", "firstcut": "firstcut", "cut": "draft" if flags.get("--draft") else "cut", "watch": "watch", "take": "watchtake"}
+    if cmd in ("back", "steady", "cutout"):
+        cmd, rest = "treat", [rest[0], f"{rest[1]}:{'cut' if cmd == 'cutout' else cmd}:"]
+        kinds["treat"] = "treat"
     if cmd not in kinds:
         raise ReelError(f"There is no command '{cmd}'. See:  reel --help")
     asked = ask(f"/api/reels/{rest[0]}/work", {"kind": kinds[cmd], "items": rest[1:]})["jobs"]
@@ -167,7 +178,9 @@ def show(value) -> int:
 
 def done(found: list[dict]) -> int:
     for j in found:          # full paths, so the next step can open the file
-        if j["state"] == "done" and isinstance(j.get("result"), str):
+        if j["kind"] == "treat":
+            j["shot"] = j.pop("result", None)
+        elif j["state"] == "done" and isinstance(j.get("result"), str):
             j["file"] = str(project.folder(j["reel"]) / {"draw": "pictures", "film": "takes", "music": "music"}.get(j["kind"], "cut") / j.pop("result"))
     show(found)
     return 1 if any(j["state"] in ("failed", "stopped") for j in found) else 0

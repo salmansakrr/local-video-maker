@@ -34,11 +34,12 @@ A small white label (`label`) tells in one second what a line of talk would need
 - **Sounds** where something touches something: thud, click, ring, ding, bells, buzz. `whoosh`, `boom` and `riser` for a change of place or a reveal. One good one beats six.
 - Noise the model added between words: `"quiet": [[1.8, 2.3]]`. A whole shot: `"mute": true`.
 - A narrator, a letter being read, or a thing that talks: film a person saying it (`voice_only`), then lay the voice over another picture with `edit.voices`.
-- `"voice": "phone"` and `"voice": "tape"` turn a clean voice into a call or an old recording.
+- `"voice"` turns a clean voice into a call or a room: `phone`, `tape`, `echo`, `hall`; or into somebody else: `deep`, `high`, `robot`. `clear` makes a thin recording fuller. `"clean": true` takes out a fan or a hiss.
+- `reel beats NAME tune` gives the seconds of the beat. Put cuts there in a film without talk. Never cut a word to reach a beat.
 
 ## Colour
 
-`look` is `warm`, `bright`, `cold` or `none`. One for the whole reel, unless the change of place is the point: dark amber to plain daylight is itself a turn. Phones in the sun lose dark scenes, so lift them.
+`look` is `warm`, `bright`, `cold`, `cinema`, `golden`, `punch`, `candy`, `film`, `faded`, `old`, `noir`, `night` or `none`; a `.cube` file the person brought in is `lut:its_name`. One for the whole reel, unless the change of place is the point: dark amber to plain daylight is itself a turn. Phones in the sun lose dark scenes, so lift them.
 
 ## The end
 
@@ -66,9 +67,19 @@ Then fresh eyes, as in AGENTS.md. Then tell the person honestly what you could n
 
 All of this can be done on the page by hand, and written in `reel.json` by you. Seconds in `captions`, `in` and `out` are seconds of the filmed take. `[2, 0.5]` as a moment means half a second into clip 2, so it stays with its clip when others move.
 
-- **A clip**: `{"shot": "3", "in": 0.4, "out": 3.1}`. More for it: `"speed"` 0.25 to 4, `"flip": true`, `"zoom": [1, 1.1]`, `"center": [0.5, 0.4]`, `"look"` (`warm`, `bright`, `cold`, `none`), `"volume"`, `"mute": true`, `"fade_in"` and `"fade_out"` in seconds.
-- **The way in** to a clip: `"enter"` is `dissolve`, `black`, `white`, `push` or `zoom`. Leave it out for a clean cut, which is right most of the time.
+- **A clip**: `{"shot": "3", "in": 0.4, "out": 3.1}`. More for it: `"speed"` 0.25 to 4, `"flip": true`, `"zoom": [1, 1.1]`, `"center": [0.5, 0.4]`, `"look"` with `"look_power"` 0 to 1, `"volume"`, `"mute": true`, `"fade_in"` and `"fade_out"` in seconds.
+- **Light and colour** of one clip: `"warmth"`, `"tint"`, `"shadows"`, `"highlights"` from -1 to 1, `"corners"` 0 to 1 for darker corners, `"sharp"` 0 to 1.
+- **Movement** in a clip: `"keys": [[0, 1, 0.5, 0.42, 0], [1.2, 1.6, 0.4, 0.3, 0]]`: seconds from the start of the clip, how close, where it looks (across, down), how much it is turned in degrees. The studio moves softly between them. With keys, `zoom` is not used. `"turn": 4` alone just tilts it.
+- **An effect**: `"effect"` is `shake`, `split`, `vhs`, `dream`, `old` or `blur`, `"effect_power"` 0 to 1. For the one second that deserves it, not for the film.
+- **A wide video in a tall film**: `"fit": "whole"` shows all of it with a soft copy behind. Leave it out to fill the picture.
+- **A copy of a shot**: `reel steady NAME shot` takes out the shaking of a hand, `reel back NAME shot` runs it backwards, `reel cutout NAME shot` takes out a green or blue background so it can lie on top. Each makes a new shot, `shot_steady` and so on. Use that name in the clip.
+- **The way in** to a clip: `"enter"` is `dissolve`, `black`, `white`, `push`, `up`, `wipe`, `iris` or `zoom`, `"enter_long"` its seconds. Leave it out for a clean cut, which is right most of the time.
 - **A still as a clip**: `{"picture": "house", "seconds": 3, "zoom": [1, 1.1]}`.
 - **On top** (`edit.layers`): a title `{"text": "NINE MONTHS LATER", "from": [2, 0.3], "to": [2, 2], "x": 0.5, "y": 0.16, "size": 90, "color": "#ffffff", "back": "#121216"}`, a picture `{"picture": "logo", "w": 0.3, "x": 0.8, "y": 0.1, "from": 0, "to": "end"}`, or another shot over the voice of this one `{"shot": "5", "in": 1, "w": 1, "from": [2, 1], "to": [2, 2.5]}`. `w` is the width; 1 fills the picture. A title is for what nobody says. Keep it off faces and captions.
+- **Letters** for titles and `edit.caption`: `"font"` is `clean`, `tall`, `comic`, `hand`, `elegant` or `typed`; `"edge"` is `shadow`, `outline`, `glow`, `plate` or `none`; `"upper": true`. A title comes in with `"move"`: `fade`, `pop`, `up` or `type`. Emoji are drawn in colour, and work as stickers.
+- **Moving things on top**: `"keys": [[0, 0.5, 0.3, 0.4, 0, 1], [1, 0.8, 0.2, 0.3, 10, 1]]`: seconds from when it appears, x, y, size (width for pictures, 1 for the title's own size), turn, how solid. Also `"turn"`, `"opacity"`, `"round"` (1 is a circle), `"h"` with `"w"` for a window of any shape (split screen is `"w": 1, "h": 0.5, "x": 0.5, "y": 0.25`), and `"blend"`: `screen`, `multiply`, `overlay`, `lighten` or `darken`.
+- **Hiding something**, a face or a number plate: `{"hide": "blur", "x": 0.5, "y": 0.3, "w": 0.2, "h": 0.1, "from": ..., "to": ...}`, or `squares`. With `keys` it follows. Check every still between `from` and `to`: hidden once is not hidden always.
+- **Loudness that changes** in music: `"keys": [[0, 1], [2, 0.2]]`, seconds from its start and how loud.
+- **Pictures a second**: `edit.fps` is 24, 30 or 60. The film model makes 24. Only for the person's own faster videos.
 - **A recorded voice**: a file in `music` with `"voice": true`, placed with `{"use": "me", "voice": true, "from": 0, "to": [4, 0]}`. The music goes down under it.
-- **The file** (`edit.export`): `{"size": 1080, "file": "best"}`, or `720` and `small`.
+- **The file** (`edit.export`): `{"size": 1080, "file": "best"}`, `720`, `1440` or `2160`, and `small`. 1440 and 2160 are made bigger, not sharper.

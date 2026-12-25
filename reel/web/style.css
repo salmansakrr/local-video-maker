@@ -171,3 +171,4 @@ button[aria-pressed=true].plain { color: var(--pencil) } .quick.second { top: 38
 @media (max-width: 900px) { .planboard { grid-template-columns: 1fr } .planboard section { min-height: 0 } .calendar { font-size: 12px } .day_ { min-height: 64px } }
 .rail button { min-height: 0; padding: 7px 2px; gap: 3px } @media (max-height: 940px) { .rail button { padding: 4px 2px; font-size: 11px } .rail .icon { width: 19px; height: 19px } }
 @media (max-width: 980px) { .tools { flex-wrap: wrap } }
+@media (max-width: 980px) { .transport { grid-template-columns: 1fr auto } .transport .end { grid-column: 1/-1; justify-content: center; flex-wrap: wrap } }

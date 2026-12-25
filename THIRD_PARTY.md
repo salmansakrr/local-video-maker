@@ -1,10 +1,12 @@
 # What others made
 
-Only the font is in this repository. Everything else is downloaded from its makers when you install, and used under their terms. Checked in December 2026. Read the originals before you rely on this in business.
+Only the fonts are in this repository. Everything else is downloaded from its makers when you install, and used under their terms. Checked in December 2026. Read the originals before you rely on this in business.
 
 | What | Used for | Licence |
 |---|---|---|
 | [Manrope](https://github.com/sharanda/manrope) | captions and the page | SIL Open Font License 1.1, in `reel/fonts/OFL.txt` |
+| Anton, Bangers, Caveat Brush, Playfair Display | captions and titles | SIL Open Font License 1.1 |
+| Special Elite | captions and titles | Apache 2.0 |
 | [LTX-2.5](https://ltx.io/model/license), Lightricks | shots with voice | LTX community licence. Free for business under 10 million US dollars of yearly revenue; above that you need an agreement with them. Not for building a product that competes with theirs |
 | [Gemma 4](https://ai.google.dev/gemma), Google | reads the words for LTX-2.5 | Gemma's own terms |
 | [Qwen-Image-Edit-2511](https://huggingface.co/Qwen/Qwen-Image-Edit-2511), Alibaba | pictures | Apache 2.0 |
@@ -16,4 +18,5 @@ Only the font is in this repository. Everything else is downloaded from its make
 | [ComfyUI](https://github.com/comfyanonymous/ComfyUI) | runs the models, as a separate program | GPL-3.0 |
 | [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) | opens the smaller model files | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org), through imageio-ffmpeg | video files | LGPL or GPL, depending on the build |
+| [arabic-reshaper](https://github.com/mpcabd/python-arabic-reshaper) | joins Arabic letters in captions | MIT |
 | aiohttp, NumPy, SciPy, OpenCV, Pillow | the studio | Apache 2.0, BSD, BSD, Apache 2.0, MIT-CMU |
