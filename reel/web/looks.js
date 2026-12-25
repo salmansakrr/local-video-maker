@@ -62,7 +62,7 @@ const cutToBeat = guard(async o => {
     if (spot !== undefined && Math.abs(spot - end) < 1.2) { if (isShot(c)) c.out = round(c.in + (spot - a) * v, 3); else c.seconds = round(spot - a, 3); if (Math.abs(spot - end) > .02) moved++; } } a += lengthOf(c); }); });
   done(); toast(moved ? `${moved} cuts now land on the beat. Undo brings the old ones back.` : 'Every cut it can move is on the beat already.'); });
 /* the studio looks for the face and writes the movement; it is ordinary keys, so everything can be changed by hand afterwards */
-const followFace = guard(async list => { list.forEach(c => { c.follow = true; }); history_.mark(true); await write(); await work('follow'); toast('Looking for who talks. It takes about half as long as the clip.'); });
+const followFace = guard(async list => { R.plan.edit.clips.forEach(c => delete c.follow); list.forEach(c => { c.follow = true; }); history_.mark(true); await write(); await work('follow'); toast('Looking for who talks. It takes about half as long as the clip.'); });
 /* takes the silent parts out of clips; what is left are jump cuts */
 const noSilence = guard(async (list, close) => {
   let cuts = 0, saved_ = 0; for (const c0 of [...list]) { if (!isShot(c0)) continue; const loud = await pulseOf(fileOf(c0), 'voice'); if (!loud.length) continue; const inside = loud.filter(([a, b]) => b > c0.in && a < c0.out); if (!inside.length) continue;
