@@ -12,10 +12,13 @@
   <button class="brand" id="home" type="button">Reel Studio</button>
   <span class="engine" id="engine" role="status"></span>
   <span class="grow"></span>
-  <span class="busy" id="busy" role="status" aria-live="polite"></span>
-  <button type="button" id="pause" hidden>Pause</button>
 </header>
 <main id="main"></main>
+<section class="now" id="now" aria-label="Being made now" hidden>
+  <button type="button" class="nowgo" id="nowgo"><img id="nowstill" alt="" hidden><span><b id="nowwhat" role="status" aria-live="polite"></b><small id="nowreel"></small></span></button>
+  <div class="nowbar"><div class="track" id="nowtrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="nowfill"></i></div><small class="num" id="nowleft"></small></div>
+  <button type="button" id="pause">Pause</button>
+</section>
 <div class="toast" id="toast" role="alert" hidden></div>
 <script src="/web/app.js"></script>
 </body>

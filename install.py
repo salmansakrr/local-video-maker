@@ -40,7 +40,7 @@ MODELS = {
 BEST_FILM = ("unet", f"{LTX}/distilled/ltx-2.5-22b-distilled-Q8_0.gguf", 22779666816)
 TORCH = "https://download.pytorch.org/whl/cu130"
 COMFY = "v0.47.0"          # the version these recipes were tested with
-SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "*.log")
+SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "times.json", "*.log")
 
 
 def run(*args, cwd: Path = HERE) -> None:

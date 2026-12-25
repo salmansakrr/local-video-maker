@@ -15,6 +15,35 @@ log = logging.getLogger("reel.jobs")
 CARD, KINDS, TRIES = ("draw", "film", "music"), ("draw", "film", "music", "firstcut", "cut", "draft", "watch", "watchtake"), 3
 TEMPORARY = ("frozen", "lost this job", "stopped answering")
 SAVED = config.HOME / "queue.json"
+TIMES = config.HOME / "times.json"
+GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15}          # seconds; film is per second of film
+
+
+def size(reel: str, kind: str, item: str) -> int:
+    """What makes one job longer than another of its kind: the length of a shot."""
+    if kind != "film":
+        return 1
+    try:
+        return int(project.load(reel)["shots"].get(item, {}).get("seconds", 4))
+    except (ReelError, TypeError, ValueError):
+        return 4
+
+
+def times() -> dict:
+    try:
+        return json.loads(TIMES.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def expect(reel: str, kind: str, item: str) -> int:
+    """How long this will probably take, from how long the last ones took on this computer."""
+    n, known = size(reel, kind, item), times()
+    same = known.get(f"{kind}:{n}")
+    if same:
+        return round(sorted(same)[len(same) // 2])
+    near = [t / int(k.split(":")[1]) for k, v in known.items() if k.startswith(kind + ":") for t in v]
+    return round((sorted(near)[len(near) // 2] if near else GUESS[kind]) * n)
 
 
 class Jobs:
@@ -72,7 +101,7 @@ class Jobs:
             with self.wake:
                 while (job := self._next(card)) is None:
                     self.wake.wait()
-                job.update(state="working", began=time.time(), tries=job["tries"] + 1, note="Starting")
+                job.update(state="working", began=time.time(), tries=job["tries"] + 1, note="Starting", expect=expect(job["reel"], job["kind"], job["item"]))
                 self._save()
             try:
                 job["result"] = self._do(job)
@@ -86,6 +115,10 @@ class Jobs:
             job["took"] = round(time.time() - job["began"])
             with self.wake:
                 self._save()
+                if job["state"] == "done":
+                    known, key = times(), f"{job['kind']}:{size(job['reel'], job['kind'], job['item'])}"
+                    known[key] = [*known.get(key, []), job["took"]][-9:]
+                    TIMES.write_text(json.dumps(known), encoding="utf-8")
 
     def _do(self, job: dict):
         name, item = job["reel"], job["item"]
@@ -102,9 +135,33 @@ class Jobs:
         return watch.take(name, item) if kind == "watchtake" else watch.reel(name)
 
 
+def now(line: Jobs) -> dict | None:
+    """What is being made this moment, for the bar at the bottom of the page."""
+    busy = [j for j in line.all if j["state"] in ("working", "stopping")]
+    waiting = [j for j in line.all if j["state"] == "waiting"]
+    job = next((j for j in busy if j["kind"] in CARD), busy[0] if busy else None)
+    if job is None and not waiting:
+        return None
+    of = job or waiting[0]
+    out = {"reel": of["reel"], "working": bool(job), "paused": line.paused, "waiting": len(waiting), "later": sum(expect(j["reel"], j["kind"], j["item"]) for j in waiting)}
+    try:
+        data = project.load(of["reel"])
+        made = [bool(project.tries(of["reel"], where, k)) for group, where in (("pictures", "pictures"), ("music", "music"), ("shots", "takes")) for k in data[group] if project.ID.fullmatch(k)]
+        out |= {"title": data.get("title", of["reel"]), "made": sum(made), "total": len(made)}
+        plan = data[{"draw": "pictures", "music": "music"}.get(of["kind"], "shots")].get(of["item"], {})
+        first = plan.get("picture") if of["kind"] == "film" else (plan.get("from") or [of["item"]])[0] if of["kind"] == "draw" else None
+        still = project.chosen(of["reel"], "pictures", first, data["pictures"].get(first, {}).get("pick")) if first else None
+        out |= {"item": of["item"], "name": plan.get("title") or of["item"], "still": still.name if still else ""}
+    except ReelError:
+        out |= {"title": of["reel"], "made": 0, "total": 0, "item": of["item"], "name": of["item"], "still": ""}
+    if job:
+        out |= {"kind": job["kind"], "gone": round(time.time() - job["began"], 1), "expect": job.get("expect", 60), "tries": job["tries"]}
+    return out
+
+
 def everything_missing(reel: str) -> list[tuple[str, str]]:
     """What still has to be made, pictures first so nothing is filmed before its first frame exists."""
     return ([("draw", k) for k in make.missing(reel, "pictures")] + [("music", k) for k in make.missing(reel, "music")] + [("film", k) for k in make.missing(reel, "shots")])
 
 
-__all__ = ["Jobs", "everything_missing", "engine", "project"]
+__all__ = ["Jobs", "everything_missing", "now", "engine", "project"]

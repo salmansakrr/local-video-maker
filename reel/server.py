@@ -66,7 +66,7 @@ async def state(request):
         except ReelError as exc:
             out.append({"name": n, "title": n, "error": str(exc), "shots": 0, "filmed": 0, "done": False})
     return web.json_response({"version": __version__, "home": str(config.HOME), "projects": str(config.PROJECTS), "reels": out, "paused": line.paused,
-                              "jobs": line.all[-60:], "sounds": list(SOUNDS), "voices": list(VOICES)})
+                              "jobs": line.all[-60:], "now": jobs.now(line), "sounds": list(SOUNDS), "voices": list(VOICES)})
 
 
 async def health(request):

@@ -5,6 +5,7 @@ projects/
 watched/
 config.json
 queue.json
+times.json
 *.log
 __pycache__/
 *.part

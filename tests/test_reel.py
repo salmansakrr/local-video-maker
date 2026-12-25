@@ -132,7 +132,9 @@ class Jobs(unittest.TestCase):
         name = project.create("line")
         first, again = line.add(name, "film", "a"), line.add(name, "film", "a")
         self.assertEqual(first["id"], again["id"])
+        self.assertEqual(jobs.now(line)["waiting"], 1)
         line.stop(first["id"], "")
+        self.assertIsNone(jobs.now(line))
         self.assertEqual(first["state"], "stopped")
 
 

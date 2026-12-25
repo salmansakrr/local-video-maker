@@ -23,7 +23,7 @@ const pick = (kind, id, n) => { const all = R.files[kind][id] || []; return (n &
 const number = f => Number(f.replace(/\.\w+$/, '').split('_').pop());
 
 /* saving: the plan is one file, written a moment after the last key */
-let waiting = null;
+let waiting = null, wanted = null;
 function save(now) { clearTimeout(waiting); const go = guard(async () => { waiting = null; const d = await api(`/reels/${R.name}`, { plan: R.plan, seen: R.changed }, 'PUT'); R.changed = d.changed; R.problems = d.problems; }); if (now) return go(); waiting = setTimeout(go, 500); }
 const work = guard(async (kind, items = []) => { if (waiting) await save(true); const d = await api(`/reels/${R.name}/work`, { kind, items }); if (!d.jobs.length) toast('Everything is already there.'); poll(); });
 const NAMES = { draw: 'Drawing', film: 'Filming', music: 'Making music', firstcut: 'First cut', cut: 'Making the video', draft: 'Making a draft', watch: 'Watching it', watchtake: 'Checking' };
@@ -32,17 +32,33 @@ async function poll() {
   clearTimeout(timer);
   try {
     S = await api('');
-    const busy = S.jobs.filter(j => ['waiting', 'working', 'stopping'].includes(j.state)), now = busy.find(j => j.state !== 'waiting');
-    document.getElementById('busy').textContent = now ? `${NAMES[now.kind]} ${now.item}${now.note && now.note !== 'working' ? ': ' + now.note : ''}${busy.length > 1 ? `, ${busy.length - 1} more waiting` : ''}` : S.paused && busy.length ? 'Paused' : '';
-    const p = document.getElementById('pause'); p.hidden = !busy.length && !S.paused; p.textContent = S.paused ? 'Continue' : 'Pause';
+    const busy = S.jobs.filter(j => ['waiting', 'working', 'stopping'].includes(j.state));
+    offline = false; bar();
     const ended = S.jobs.filter(j => ['done', 'failed'].includes(j.state) && !finished.has(j.id)); const first = !finished.size && !poll.ran; poll.ran = true;
     ended.forEach(j => finished.add(j.id));
     if (!first) for (const j of ended) { if (j.state === 'failed') toast(`${NAMES[j.kind]} ${j.item}: ${j.note}`); else if (j.kind === 'firstcut' && j.result.notes.length) toast(j.result.notes.join(' ')); }
     if (!first && R && ended.some(j => j.reel === R.name) && !waiting) { const typing = main.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName); if (!typing) await open(R.name, true); }
     if (!R && main.dataset.view === 'shelf') shelf();
     timer = setTimeout(poll, busy.length ? 1500 : 5000);
-  } catch { document.getElementById('busy').textContent = 'The studio is not running'; timer = setTimeout(poll, 4000); }
+  } catch { offline = true; bar(); timer = setTimeout(poll, 4000); }
 }
+/* the bar at the bottom: what is being made this moment, how far it is, and how much is left */
+let offline = false, came = 0;
+const $ = id => document.getElementById(id), ING = { ...NAMES, draw: 'Drawing', film: 'Filming', music: 'Making the music', watchtake: 'Checking' };
+const span = s => s < 50 ? `${Math.max(5, Math.ceil(s / 5) * 5)} s` : s < 3300 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 300) * 5} min`;
+function bar() { came = performance.now(); const n = S.now; $('now').hidden = !n && !offline; document.body.classList.toggle('making', !$('now').hidden);
+  if (offline) { $('nowwhat').textContent = 'The studio is not running'; $('nowreel').textContent = 'It comes back by itself when it is started'; $('nowstill').hidden = $('pause').hidden = true; $('nowleft').textContent = ''; $('nowfill').style.width = 0; return; }
+  if (!n) return;
+  const what = n.working ? `${ING[n.kind]}${n.kind === 'film' ? ` shot ${n.item}` : ''}${n.name && n.kind !== 'music' && !(n.kind === 'film' && n.name === n.item) ? (n.kind === 'film' ? `: ${n.name}` : ` ${n.name}`) : ''}` : 'Paused';
+  if ($('nowwhat').textContent !== what) $('nowwhat').textContent = what;
+  $('nowreel').textContent = `${n.title}  ·  ${n.made} of ${n.total} pieces made${n.tries > 1 ? `  ·  try ${n.tries}` : ''}`;
+  const u = n.still ? `/files/${n.reel}/pictures/${n.still}` : ''; if (u && $('nowstill').getAttribute('src') !== u) $('nowstill').src = u; $('nowstill').hidden = !u;
+  $('pause').hidden = false; $('pause').textContent = n.paused ? 'Continue' : 'Pause'; move(); }
+function move() { const n = S.now; if (!n || offline) return; if (!n.working) { $('nowfill').style.width = 0; $('nowleft').textContent = `${n.waiting} waiting`; return; }
+  const gone = n.gone + (performance.now() - came) / 1000, k = gone / n.expect, done = Math.round(100 * (k < .9 ? k : .9 + .09 * (1 - Math.exp(-(k - .9) * 3)))), left = n.expect - gone;
+  $('nowfill').style.width = done + '%'; $('nowtrack').setAttribute('aria-valuenow', done);
+  $('nowleft').textContent = `${left > 0 ? `${span(left)} left` : 'Taking longer than usual'}${n.waiting ? `, then ${n.waiting} more in about ${span(n.later)}` : ''}`; }
+setInterval(move, 1000);
 async function engine() { const n = document.getElementById('engine'); try { const e = await api('/engine'); n.className = 'engine' + (e.engine ? ' on' : ''); n.textContent = e.engine ? 'Video engine ready' : e.installed ? 'Video engine starts when you film' : 'Editing only: no video engine here'; } catch { n.textContent = ''; } setTimeout(engine, 30000); }
 
 /* ---- all reels ---- */
@@ -60,7 +76,7 @@ const covers = {};
 function cover(r) { const box = el('span', {}, r.done || r.filmed ? '' : 'Nothing filmed yet'); (covers[r.name] ||= api(`/reels/${r.name}`).catch(() => null)).then(d => { if (!d) return; const cut = d.files.cut.reel?.at(-1), take = Object.values(d.files.takes).find(t => t.length)?.at(-1), pic = Object.values(d.files.pictures).find(p => p.length)?.at(-1); if (cut || take) box.replaceWith(el('video', { src: `/files/${r.name}/${cut ? 'cut/' + cut : 'takes/' + take}#t=0.5`, muted: true, preload: 'metadata' })); else if (pic) box.replaceWith(el('img', { src: `/files/${r.name}/pictures/${pic}`, alt: '' })); }); return box; }
 
 /* ---- one reel ---- */
-const open = guard(async (name, keep) => { R = await api(`/reels/${name}`); main.dataset.view = 'reel'; if (!keep) { at = 0; tab = R.watch ? 'watch' : R.plan.edit.clips.length ? 'edit' : Object.keys(R.plan.shots).length ? 'shots' : 'idea'; } draw(); });
+const open = guard(async (name, keep) => { R = await api(`/reels/${name}`); main.dataset.view = 'reel'; if (wanted) { tab = wanted; wanted = null; } else if (!keep) { at = 0; tab = R.watch ? 'watch' : R.plan.edit.clips.length ? 'edit' : Object.keys(R.plan.shots).length ? 'shots' : 'idea'; } draw(); });
 function draw() {
   player?.stop(); player = null;
   const p = R.plan, count = k => Object.values(R.files[k]).filter(f => f.length).length, y = scrollY;
@@ -161,6 +177,7 @@ function watch() {
     w ? el('div', {}, el('h2', {}, w.wrong.length ? 'Fix before you post' : 'Nothing is broken'), w.file !== cut && el('p', { class: 'soft' }, 'This check is of an older version. Press Check again.'), el('ul', { class: 'found' }, w.wrong.map(t => el('li', { class: 'bad' }, t)), !w.wrong.length && el('li', { class: 'ok' }, `${w.seconds} seconds, ${w.cuts.length} cuts, ${w.loudness} LUFS. No black, frozen or silent parts that matter.`), w.think_about.map(t => el('li', { class: 'think' }, t)), el('li', {}, w.not_checked)), el('div', { class: 'sheets' }, w.sheets.map((s, i) => el('img', { src: src('cut', `watch/sheet_${i + 1}.jpg`) + mark, alt: `Stills, sheet ${i + 1}`, loading: 'lazy' }))), el('h2', { style: { marginTop: '24px' } }, 'What is heard'), el('div', { class: 'heard' }, w.heard.map(([t, x]) => el('p', {}, el('span', { class: 'num' }, t.toFixed(1)), x)))) : empty('The check looks at five stills a second, listens to every word and measures loudness, black or frozen parts and captions over faces.'));
 }
 
+$('nowgo').onclick = () => { const n = S.now; if (!n) return; tab = { draw: 'pictures', film: 'shots', watchtake: 'shots', watch: 'watch' }[n.kind] || 'edit'; if (R?.name === n.reel) draw(); else { wanted = tab; location.hash = n.reel; } };
 document.getElementById('home').onclick = () => location.hash = '';
 document.getElementById('pause').onclick = guard(async () => { await api('/pause', { on: !S.paused }); poll(); });
 const route = () => { const name = decodeURIComponent(location.hash.slice(1)); player?.stop(); player = null; if (/^[a-z0-9][a-z0-9-]*$/.test(name)) open(name); else { R = null; main.dataset.view = ''; for (const k in covers) delete covers[k]; shelf(); } };
