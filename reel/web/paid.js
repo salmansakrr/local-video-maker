@@ -1,4 +1,5 @@
 /* Paid models and rented graphics cards. Everything works without them; nothing here costs money before somebody says yes to a price. */
+const answered = new Set();          // questions that were answered: an older look at the studio must not bring them back
 let paid_ = null;          // what /api/paid says, asked when it is first needed
 const dollars = n => `$${n && n < .1 ? n.toFixed(3) : n.toFixed(2)}`;
 const PARTS_ = { film: 'Filming', pictures: 'Pictures', music: 'Music' };
@@ -6,20 +7,20 @@ const paidInfo = async fresh => (paid_ && !fresh ? paid_ : paid_ = await api('/p
 
 /* ---- the question before anything is paid ---- */
 function askPrice(q, name) {
-  if (document.querySelector('dialog.price')) return;
+  if (document.querySelector('dialog.price[open]')) return;
   const over = q.spent + q.cost > q.limit, made = { draw: 'picture', film: 'shot', music: 'tune' }[q.kind] || 'piece', who = Object.entries(q.models).map(([m, n]) => `${n} with ${m}`).join(', ');
-  const go = more => guard(async () => { box.close(); await send_(name, { kind: q.kind, items: q.items, then: q.then, ...more }); });
+  const go = more => guard(async () => { answered.add(q.code); box.close(); await send_(name, { kind: q.kind, items: q.items, then: q.then, ...more }); });
   const box = popup(q.cost ? `This costs about ${dollars(q.cost)}` : 'This is a paid model', el('p', {}, `${q.count} ${made}${q.count === 1 ? '' : 's'} for “${q.title}”: ${who}.`),
     q.unknown ? el('p', { class: 'warn' }, `fal gave no price for ${q.unknown} of them. Those are not sent until they have one.`) : '',
     el('p', { class: over ? 'warn' : 'soft' }, `${dollars(q.spent)} of your ${dollars(q.limit)} for this month is used.${over ? ' This goes over it, so the last ones will not be sent. You can raise the limit under This computer.' : ''}`),
     el('p', { class: 'soft' }, 'The words and the pictures go to fal.ai. The bill comes from fal; a shot that turns out wrong is charged too.'),
     el('div', { class: 'row' }, btn('Pay and make it', go({ pay: q.code }), 'main'), btn('Make it here, free', go({ with: 'here' })), btn('Not now', () => box.close(), 'plain')));
-  box.classList.add('price'); const shut = box.onclose; box.onclose = () => { shut(); if (S.asks?.[name]) { delete S.asks[name]; api(`/reels/${name}/no`, {}).catch(() => { }); } };
+  box.classList.add('price'); const shut = box.onclose; box.onclose = () => { shut(); answered.add(q.code); if (S.asks?.[name]) { delete S.asks[name]; api(`/reels/${name}/no`, {}).catch(() => { }); } };
 }
 /* starts work; when it would cost money the studio answers with a question instead */
 async function send_(name, body) { const d = await api(`/reels/${name}/work`, body); if (d.ask) askPrice(d.ask, name); else if (!d.jobs.length) toast('Everything is already there or being made.'); poll(); return d; }
 /* Claude wanted to use a paid model: the person decides */
-const claudeAsks = () => { const [name, q] = Object.entries(S.asks || {})[0] || []; if (q && !document.querySelector('dialog[open]')) askPrice(q, name); };
+const claudeAsks = () => { const [name, q] = Object.entries(S.asks || {})[0] || []; if (q && !answered.has(q.code) && !document.querySelector('dialog[open]')) askPrice(q, name); };
 
 /* ---- who makes this one ---- */
 function withWhom(part, plan) {
@@ -71,7 +72,7 @@ function rentBox() {
       d.away && el('p', { class: 'soft' }, 'A rented computer costs money until you stop it at your provider, also when nothing is being filmed.'),
       el('label', {}, 'Its address', url), el('label', {}, 'Password', pass),
       el('div', { class: 'row' }, btn('Connect', guard(async () => { toast('Asking it'); const a = await api('/rent', { url: url.value.trim(), password: pass.value }); pass.value = ''; await show(); toast(a.away === false ? 'Connected to an engine on this computer.' : `Connected: ${a.card}.`); }), 'main'), d.away && btn('Film on this computer again', guard(async () => { await api('/rent', { url: '' }); await show(); toast('Films are made here again.'); }))),
-      el('details', { class: 'fold' }, el('summary', {}, 'How to rent one'), el('ol', { class: 'steps' },
+      el('details', { class: 'fold' }, el('summary', {}, 'How to rent one'), el('ol', { class: 'howto' },
         el('li', {}, 'Open an account at a provider that has a ready ComfyUI machine, such as ', el('a', { href: 'https://docs.runpod.io/tutorials/pods/comfyui', target: '_blank', rel: 'noopener' }, 'RunPod'), ' or ', el('a', { href: 'https://docs.vast.ai', target: '_blank', rel: 'noopener' }, 'Vast.ai'), '. You pay them, not us.'),
         el('li', {}, `Start their ComfyUI template on a card with 24 GB or more, such as an RTX 4090, with a volume of at least ${d.gb + 30} GB. Set a password there if it asks for one.`),
         el('li', {}, `Open the terminal of that machine, paste this command and press Enter. It gets the models (${d.gb} GB) and checks each one. `, btn('Copy the command', guard(async () => { await navigator.clipboard.writeText(d.command); toast('Copied. Paste it into the terminal of the rented machine.'); }))),

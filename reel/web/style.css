@@ -173,4 +173,4 @@ button[aria-pressed=true].plain { color: var(--pencil) } .quick.second { top: 38
 @media (max-width: 980px) { .tools { flex-wrap: wrap } }
 @media (max-width: 980px) { .transport { grid-template-columns: 1fr auto } .transport .end { grid-column: 1/-1; justify-content: center; flex-wrap: wrap } }
 .boxes { columns: 400px; column-gap: 24px; margin-top: 40px } .boxes .settings { margin: 0 0 24px; max-width: none; break-inside: avoid }
-.steps { padding-left: 20px; display: grid; gap: 10px; margin: 10px 0 } .settings .row > input { flex: 1; min-width: 180px } .settings .row > .grow p { margin: 2px 0 0 }
+.howto { padding-left: 20px; display: grid; gap: 10px; margin: 10px 0 } .settings .row > input { flex: 1; min-width: 180px } .settings .row > .grow p { margin: 2px 0 0 }
