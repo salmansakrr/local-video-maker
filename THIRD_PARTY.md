@@ -20,3 +20,5 @@ Only the fonts are in this repository. Everything else is downloaded from its ma
 | [FFmpeg](https://ffmpeg.org), through imageio-ffmpeg | video files | LGPL or GPL, depending on the build |
 | [arabic-reshaper](https://github.com/mpcabd/python-arabic-reshaper) | joins Arabic letters in captions | MIT |
 | aiohttp, NumPy, SciPy, OpenCV, Pillow | the studio | Apache 2.0, BSD, BSD, Apache 2.0, MIT-CMU |
+
+Only if you switch them on, and under their own terms and prices: paid models at [fal.ai](https://fal.ai/legal/terms-of-service) with your own key, each model with the terms on its own page there, and a graphics card you rent at a provider of your choice. What you make with them is sent to them.

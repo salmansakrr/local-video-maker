@@ -1,6 +1,6 @@
 /* Paid models and rented graphics cards. Everything works without them; nothing here costs money before somebody says yes to a price. */
 let paid_ = null;          // what /api/paid says, asked when it is first needed
-const dollars = n => `$${n < .1 ? n.toFixed(3) : n.toFixed(2)}`;
+const dollars = n => `$${n && n < .1 ? n.toFixed(3) : n.toFixed(2)}`;
 const PARTS_ = { film: 'Filming', pictures: 'Pictures', music: 'Music' };
 const paidInfo = async fresh => (paid_ && !fresh ? paid_ : paid_ = await api('/paid').catch(() => null));
 
@@ -42,7 +42,7 @@ function paidBox() {
     box.replaceChildren(...[el('h2', {}, 'Paid models'), el('p', { class: 'soft' }, 'For people without a strong graphics card, or for the one shot that has to be perfect. They run at fal.ai on your own account: you pay fal, we get nothing. The words and pictures of what you make there leave this computer.'),
       el('div', { class: 'row' }, key, btn('Keep it', guard(async () => { if (!key.value.trim()) return toast('Paste the key first.'); await api('/paid', { key: key.value.trim() }, 'PUT'); key.value = ''; await show(); toast('The key works. Nothing was spent.'); }), 'main'), d.key && btn('Forget it', put({ key: '' }), 'plain')),
       el('p', { class: 'soft' }, el('a', { href: 'https://fal.ai/dashboard/keys', target: '_blank', rel: 'noopener' }, 'Get a key at fal.ai'), '. It is kept in your own user folder, not in the studio, and only ever sent to fal.'),
-      ...(d.key ? [el('div', { class: 'grid' }, ...Object.keys(PARTS_).map(row)), el('p', { class: 'soft' }, 'Every shot and picture can also choose for itself.'),
+      ...(d.key ? [...Object.keys(PARTS_).map(row), el('p', { class: 'soft' }, 'Every shot and picture can also choose for itself.'),
         el('div', { class: 'grid' }, el('label', {}, 'Limit for a month, in dollars', limit), pickOne('Sharpness', d.size, [['720p', 'HD, cheaper'], ['1080p', 'Full HD'], ['4k', '4K where there is, dearer']], v => put({ size: v })())),
         el('p', {}, `${dollars(d.spent)} used this month.`), tick('Claude may spend up to the limit without asking', d.claude, v => put({ claude: v })()), findBox(d, show), spentBox()] : [])].filter(Boolean));
   });

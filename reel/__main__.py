@@ -16,6 +16,7 @@
   reel beats NAME tune               the seconds on which a tune beats, to cut on
   ... --with here | --with MODEL     make, draw, film, music: on this computer, or with a paid model of the person's list    --pay  after they said yes to the price
   reel paid                          which paid models are set up, and what was spent this month
+  reel rent                          prints the command that gets a rented machine ready
   reel wait [NAME]                   until the work is done    reel jobs | stop NAME | pause | go | close
 """
 from __future__ import annotations
@@ -158,6 +159,10 @@ def main(argv: list[str]) -> int:
         return show([brief(j) for j in ask("/api")["jobs"]])
     if cmd == "paid":
         return show(ask("/api/paid"))
+    if cmd == "rent":
+        from . import rent
+        sys.stdout.buffer.write(rent.script().encode())          # as it is: Windows would put its own line ends in
+        return 0
     if cmd == "wait":
         return done(wait(reel=rest[0] if rest else "", limit=float(flags.get("--limit") or 0)))
     if cmd == "stop":

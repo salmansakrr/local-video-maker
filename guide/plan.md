@@ -22,6 +22,9 @@ shots.<id>
   take                       which try is used
   voice_only                 true: filmed only for its voice, the first cut leaves it out
 
+pictures.<id>, shots.<id>, music.<id>
+  with                       "here", or a paid model from the person's own list. Without it, what they chose. See guide/paid.md
+
 music.<id>
   words                      "solo felt piano, tender, slow, sparse, no drums, no vocals"
   seconds, bpm, key, seed    key like "F minor"

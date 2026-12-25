@@ -62,6 +62,7 @@ reel cut title --draft      a quick look          reel cut title      the real o
 reel watch title            sheets, words, loudness, black or frozen parts, captions over faces
 reel steady title 3         a copy without the shaking; back runs it backwards, cutout takes out a green background
 reel beats title tune       the seconds of the beat, to cut on
+reel paid                   paid models: which are set up, and what was spent this month
 reel jobs | wait | stop title | pause | go
 ```
 
@@ -90,7 +91,8 @@ The plan is one file. [guide/plan.md](guide/plan.md) has every field. The smalle
 - Stop only programs you started. List first, then stop by number, never by name.
 - Do not download large files without saying which, from where and how big, and getting a yes.
 - Which model for which computer: `python install.py --recommend`, and [MODELS.md](MODELS.md) for the reasons. Never pick from memory.
-- No graphics card? Writing, editing, captions, sounds and watching all still work. Bring in clips made elsewhere with `reel add`.
+- No graphics card? Writing, editing, captions, sounds and watching all still work. To film, the person can rent a card, use a paid model with their own key, or bring in clips with `reel add`. See [guide/paid.md](guide/paid.md).
+- **Never spend their money on your own.** If a command answers `needs_ok`, nothing was started. Tell the person the price in one sentence. Only after their yes to that price, run it again with `--pay`, or with `--with here` to make it on this computer for nothing. A yes to one price is not a yes to the next. Never read, ask for or print a key.
 
 ## Two ways to be here
 

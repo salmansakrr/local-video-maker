@@ -2,7 +2,7 @@
 
 **Your AI writes it, films it, cuts it and watches it back. On your own computer.**
 
-Local Video Maker gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, nothing sent to a video website.
+Local Video Maker gives Claude, or any AI that can run commands, everything it needs to turn one sentence into a finished short video: pictures of the cast, talking shots with moving lips, captions, sounds, music and the final cut. No monthly credits, no watermark, nothing sent to a video website. And if you want a paid model or a rented graphics card for a shot, both are built in: you see the price first.
 
 It also comes with the part that took us longest: [AGENTS.md](AGENTS.md) and the [guide](guide/), the lessons from every reel that failed before the good ones. Your AI reads them first.
 
@@ -51,7 +51,15 @@ Then double-click `reel.cmd` on Windows, or run `./reel.sh open`. Point your AI 
 
 We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot five to seven. On smaller cards we go by what other people measured. Mac, AMD and Linux are untested. If you try one, tell us what happened.
 
-No such card? Install the small part, and bring in clips made anywhere with `reel add`.
+No such card? You still have three ways to film:
+
+| | |
+|---|---|
+| **Rent a card** | Start a ComfyUI machine at RunPod, Vast.ai or anywhere else, paste one command into it, and put its address into the page. Same models, your films stay here |
+| **Use a paid model** | Put in your own key from fal.ai and choose Gemini Omni, Kling, Seedance, Veo, HappyWan, MiniMax or any other model they have. For the whole film or for one shot. The price comes first, with a limit for the month |
+| **Bring clips in** | Anything filmed or made anywhere else |
+
+Both cost money, which you pay to them and not to us. How it works and what it costs: [guide/paid.md](guide/paid.md).
 
 ## What is inside
 
@@ -86,7 +94,7 @@ There is also a calendar for what you will post and where, and you can open the 
 
 ## What it cannot do
 
-It does not post for you, follow a moving face by itself, or open Premiere and CapCut projects. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
+Paid models and rented cards were tested against a pretend fal and a pretend machine, and the prices and settings against the real fal. We have not yet paid for a real one; tell us how yours went. It does not post for you, follow a moving face by itself, or open Premiere and CapCut projects. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
 
 ## Fair use
 

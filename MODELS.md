@@ -74,6 +74,10 @@ python install.py --choose film=q4 pictures=klein
 
 Film: `int8`, `q8`, `q4`, `small`. Pictures: `qwen-int8`, `qwen-q4`, `klein`. The choice is written in `config.json` under `use`, and `film_frame` there is `full` or `hd`. INT8 files let the engine use your RAM more cleverly than the GGUF files (`q8`, `q4`), so try `int8` first on a card with 12 GB or less.
 
+## No strong card, or no patience
+
+You can also film on a card you rent by the hour, with the same models as in this table, or with paid models such as Gemini Omni, Kling, Seedance and Veo through your own fal.ai account. Both are under **This computer** on the page. Prices and steps: [guide/paid.md](guide/paid.md).
+
 ## Mac and AMD
 
 Some people have run LTX-2.5 on a Mac with 64 GB and on AMD cards with 16 GB, and others got black videos or crashes. We could not test either, so the installer only sets up the editing part. If your own ComfyUI already films, connect it: `python install.py --use-engine /path/to/ComfyUI`.
