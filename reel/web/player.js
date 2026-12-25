@@ -7,8 +7,8 @@ const filterOf = c => c.card ? '' : [LOOK[c.look ?? (c.picture ? 'none' : 'warm'
 class Player {
   constructor(view, clock, button) {
     Object.assign(this, { view, clock, button, i: 0, pos: 0, on: false, a: 0, tracks: [], pops: [], tops: new Map() });
-    this.v = [0, 1].map(() => el('video', { playsInline: true, preload: 'auto' })); this.img = el('img', { class: 'still', alt: '' }); this.card = el('div', { class: 'card' }); this.pic = el('div', { class: 'pic' }, ...this.v, this.img, this.card);
-    this.ghost = el('div', { class: 'pic ghost_', hidden: true }); this.dim = el('div', { class: 'dim' }); this.top = el('div', { class: 'tops' }); this.lab = el('div', { class: 'lab' }); this.cap = el('div', { class: 'cap', title: 'Drag to move, press to change the words' }); this.none = el('div', { class: 'none', hidden: true }, 'Your film is empty. Put a video or a picture on the line below.');
+    this.v = [0, 1].map(() => el('video', { playsInline: true, preload: 'auto' })); this.img = el('img', { class: 'still', alt: '' }); this.card = el('div', { class: 'card', dir: 'auto' }); this.pic = el('div', { class: 'pic' }, ...this.v, this.img, this.card);
+    this.ghost = el('div', { class: 'pic ghost_', hidden: true }); this.dim = el('div', { class: 'dim' }); this.top = el('div', { class: 'tops' }); this.lab = el('div', { class: 'lab', dir: 'auto' }); this.cap = el('div', { class: 'cap', dir: 'auto', title: 'Drag to move, press to change the words' }); this.none = el('div', { class: 'none', hidden: true }, 'Your film is empty. Put a video or a picture on the line below.');
     this.lines = [el('i', { class: 'guide up', hidden: true }), el('i', { class: 'guide across', hidden: true })];
     view.append(this.pic, this.ghost, this.dim, this.top, this.lab, this.cap, this.none, ...this.lines); this.tick = this.tick.bind(this);
     button.onclick = () => this.on ? this.halt() : this.start(); view.onclick = e => { if (this.held) { this.held = false; return; } if (!this.cap.contains(e.target) && !this.top.contains(e.target)) button.click(); };
@@ -66,7 +66,7 @@ class Player {
     });
   }
   make(o) {
-    const n = el('div', { class: 'top_ ' + (o.text ? 'title_' : 'media_') }, o.text ? el('span') : o.picture ? el('img', { alt: '' }) : el('video', { muted: true, playsInline: true, preload: 'auto' }), el('b', { class: 'corner', title: 'Pull to make it bigger or smaller' }));
+    const n = el('div', { class: 'top_ ' + (o.text ? 'title_' : 'media_') }, o.text ? el('span', { dir: 'auto' }) : o.picture ? el('img', { alt: '' }) : el('video', { muted: true, playsInline: true, preload: 'auto' }), el('b', { class: 'corner', title: 'Pull to make it bigger or smaller' }));
     const box = () => this.view.getBoundingClientRect(), snap = (v, guide) => { const near = Math.abs(v - .5) < .018; guide.hidden = !near; return near ? .5 : round(v, 3); };
     n.onpointerdown = e => { this.halt(true); const x = o.x ?? .5, y = o.y ?? .3, r = box(); drag(e, (dx, dy) => { this.held = true; if ((o.w ?? 0) >= 1) return; o.x = snap(clamp(x + dx / r.width, 0, 1), this.lines[0]); o.y = snap(clamp(y + dy / r.height, 0, 1), this.lines[1]); this.titles(now_()); }, went => { this.lines.forEach(l => { l.hidden = true; }); if (went) save(); this.held = false; choose('layer', o); }); };
     n.lastChild.onpointerdown = e => { const r = n.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, far = Math.max(8, Math.hypot(e.clientX - cx, e.clientY - cy)), first = o.text ? o.size || 90 : o.w ?? .4; drag(e, (dx, dy, v) => { this.held = true; const k = Math.hypot(v.clientX - cx, v.clientY - cy) / far; if (o.text) o.size = Math.round(clamp(first * k, 24, 400)); else o.w = round(clamp(first * k, .05, 1), 3); this.titles(now_()); }, () => { save(); this.held = false; inspect(); }); };

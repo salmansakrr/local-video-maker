@@ -63,7 +63,7 @@ No such card? Install the small part, and bring in clips made anywhere with `ree
 - **Your voice.** Record it on the page while the film plays. The music goes down by itself while you talk.
 - **Cut by words.** Everything said is on the page. Mark the words you do not want and press Delete: picture and voice go with them.
 - **You see it before it is rendered.** Titles, crossings, captions, music and sounds play along at once.
-- **Captions that light up** word by word, in four styles and any colour. Subtitles and a cover picture come out beside the video.
+- **Captions that light up** word by word, in four styles and any colour, in Latin, Greek, Cyrillic, Arabic and Hebrew letters. Subtitles and a cover picture come out beside the video.
 - **Your own videos too.** Any size, any phone.
 - **It watches the result.** Five stills a second, every word heard, loudness, black or frozen parts, captions over faces.
 - **Do it by hand if you like.** Write your own pictures, shots and tunes on the page. Claude is there when you want it.

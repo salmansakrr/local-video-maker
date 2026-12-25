@@ -61,3 +61,7 @@ The hardest shot first: the one the reel dies without. If it cannot be made, you
 5. Is there a good two seconds in it? A take with a bad end is still a good take. Cut before the fault.
 
 Good: keep it and move on. Nearly: film once more, same words. Wrong twice the same way: change the words or the picture.
+
+## What somebody reads
+
+A message on a phone screen, a letter, a sign: the film model cannot write it, and a blank card tells nobody anything. Film the face that reads it, and put the words over it as a title in the edit (`layers`, see [edit.md](edit.md)). If the joke is in the message, the message must be readable.

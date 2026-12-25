@@ -108,6 +108,16 @@ class Everything(unittest.TestCase):
         self.assertEqual(len(project.load(twin)["edit"]["clips"]), 4)
         self.assertEqual(len(project.tries(twin, "takes", "a")), 1)
 
+    def test_arabic_is_joined_and_runs_from_the_right(self):
+        self.assertEqual(edit.as_seen("two words"), "two words")
+        seen = edit.as_seen("\u0645\u0631\u062d\u0628\u0627 2 AI")          # marhaba 2 AI
+        self.assertTrue(seen.startswith("AI 2 "))
+        self.assertEqual(seen[-1], "\ufee3")          # the first letter, in its joined form, stands on the far right
+        layer, _, _ = edit.caption_layer("\u0645\u0631\u062d\u0628\u0627 \u0628\u0643", 1080, 1, 80, "#ffffff", "box", 0)
+        half = layer.shape[1] // 2
+        yellow = (layer[..., 0] > 240) & (layer[..., 2] < 120)
+        self.assertGreater(yellow[:, half:].sum(), yellow[:, :half].sum())
+
     def test_light_and_colour(self):
         grey, red = np.full((4, 4, 3), 100, np.uint8), np.zeros((4, 4, 3), np.uint8)
         red[..., 2] = 200

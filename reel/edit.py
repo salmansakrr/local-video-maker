@@ -16,6 +16,7 @@ Times inside a clip are seconds in the TAKE. A moment in the reel is a number of
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -206,8 +207,27 @@ def crop_empty(image: Image.Image) -> tuple[np.ndarray, int, int]:
     return np.asarray(image.crop(box)), box[0], box[1]
 
 
-def font(size: float) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(config.FONT), max(8, round(size)))
+RIGHT_TO_LEFT = re.compile("[\u0590-\u08ff\ufb1d-\ufefc]")
+OTHER_LETTERS = ("arialbd.ttf", "tahomabd.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+
+
+def font(size: float, text: str = "") -> ImageFont.FreeTypeFont:
+    """Our own letters, or the computer's for Arabic and Hebrew, which ours do not have."""
+    size = max(8, round(size))
+    for name in OTHER_LETTERS if RIGHT_TO_LEFT.search(text) else ():
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.truetype(str(config.FONT), size)
+
+
+def as_seen(text: str) -> str:
+    """Letters in the order they are drawn. Arabic letters are joined and run from the right; everything else stays as it is."""
+    if not RIGHT_TO_LEFT.search(text):
+        return text
+    import arabic_reshaper
+    return " ".join(arabic_reshaper.reshape(w)[::-1] if RIGHT_TO_LEFT.search(w) else w for w in reversed(text.split()))
 
 
 STYLES = ("plain", "light", "box", "one")          # plain; the spoken word lights up; it sits on a box; one word at a time
@@ -215,9 +235,9 @@ STYLES = ("plain", "light", "box", "one")          # plain; the spoken word ligh
 
 def caption_layer(text: str, W: int, unit: float, size: float, color: str, style: str = "plain", hot: int = -1, accent: str = "#ffd84d") -> tuple[np.ndarray, int, int]:
     """White letters with a soft dark edge. Long lines break in two rather than shrink out of reading size. `hot` is the word being said."""
-    f, rows, now = font(size * unit), [], ""
+    f, rows, now, back = font(size * unit, text), [], "", bool(RIGHT_TO_LEFT.search(text))
     for word in text.split():
-        if now and f.getlength(now + " " + word) > W * .88:
+        if now and f.getlength(as_seen(now + " " + word)) > W * .88:
             rows.append(now)
             now = word
         else:
@@ -227,19 +247,21 @@ def caption_layer(text: str, W: int, unit: float, size: float, color: str, style
     image = Image.new("RGBA", (W, step * len(rows) + pad * 2), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
     for n, row in enumerate(rows):
-        pen.text((W / 2, pad + step * (n + .5) + 4 * unit), row, font=f, fill=(0, 0, 0, 235), anchor="mm", stroke_width=round(9 * unit), stroke_fill=(0, 0, 0, 235))
+        pen.text((W / 2, pad + step * (n + .5) + 4 * unit), as_seen(row), font=f, fill=(0, 0, 0, 235), anchor="mm", stroke_width=round(9 * unit), stroke_fill=(0, 0, 0, 235))
     image = image.filter(ImageFilter.GaussianBlur(9 * unit))
     image.alpha_composite(image)
     pen = ImageDraw.Draw(image)
     count = 0
     for n, row in enumerate(rows):
-        x, y = (W - f.getlength(row)) / 2, pad + step * (n + .5)
+        x, y = (W + (1 if back else -1) * f.getlength(as_seen(row))) / 2, pad + step * (n + .5)
         for word in row.split():
-            on, wide = count == hot and style in ("light", "box"), f.getlength(word)
+            on, seen = count == hot and style in ("light", "box"), as_seen(word)
+            wide = f.getlength(seen)
+            x -= wide if back else 0
             if on and style == "box":
                 pen.rounded_rectangle((x - 8 * unit, y - step * .46, x + wide + 8 * unit, y + step * .46), 13 * unit, fill=accent)
-            pen.text((x, y), word, font=f, fill=(readable(accent) if style == "box" else accent) if on else color, anchor="lm")
-            x += f.getlength(word + " ")
+            pen.text((x, y), seen, font=f, fill=(readable(accent) if style == "box" else accent) if on else color, anchor="lm")
+            x += -f.getlength(" ") if back else f.getlength(word + " ")
             count += 1
     layer, x, y = crop_empty(image)
     return layer, x, y - image.height // 2
@@ -269,7 +291,7 @@ def caption_steps(c: dict, W: int, unit: float, style: dict) -> list[tuple]:
 
 
 def label_layer(text: str, unit: float) -> np.ndarray:
-    f = font(56 * unit)
+    f, text = font(56 * unit, text), as_seen(text)
     w, h = int(f.getlength(text) + 80 * unit), int(108 * unit)
     image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
@@ -364,12 +386,12 @@ def enter(how: str, before: np.ndarray, f: np.ndarray, k: float) -> np.ndarray:
 
 def text_layer(o: dict, W: int, unit: float) -> np.ndarray:
     """A title: as many lines as were typed, on a colour or with a soft dark edge."""
-    size, rows = float(o.get("size", 90)) * unit, str(o["text"]).split("\n")
-    f = font(size)
+    size, rows, letters = float(o.get("size", 90)) * unit, [as_seen(r) for r in str(o["text"]).split("\n")], str(o["text"])
+    f = font(size, letters)
     widest = max(f.getlength(r) for r in rows) or 1
     if widest > W * .94:          # never wider than the picture
         size *= W * .94 / widest
-        f = font(size)
+        f = font(size, letters)
     step, pad, back = round(size * 1.18), round((26 if o.get("back") else 40) * unit), o.get("back")
     w, h = int(max(f.getlength(r) for r in rows)) + pad * 2, step * len(rows) + pad * 2
     image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -466,10 +488,11 @@ def card_frames(c: dict, W: int, H: int, here: Path):
 
     def row(words: str, size: float, color, delay: float, gap: float, plate=None):
         nonlocal y
-        f = font(size * unit)
+        letters, words = words, as_seen(words)
+        f = font(size * unit, letters)
         while f.getlength(words) > W * .86 and size > 24:
             size -= 2
-            f = font(size * unit)
+            f = font(size * unit, letters)
         w, h = int(f.getlength(words) + 4), int(size * unit * 1.3)
         if plate:
             w, h = w + int(96 * unit), int(size * unit * 2.2)
