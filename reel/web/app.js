@@ -49,7 +49,7 @@ async function poll() {
 /* the bar at the bottom: what is being made this moment, how far it is, and how much is left */
 let offline = false, came = 0;
 const ING = { ...NAMES, music: 'Making the music' };
-const span = s => s < 50 ? `${Math.max(5, Math.ceil(s / 5) * 5)} s` : s < 3300 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 300) * 5} min`;
+const span = s => s < 50 ? `${Math.max(5, Math.ceil(s / 5) * 5)} s` : s < 3300 ? `${Math.round(s / 60)} min` : (m => `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`)(Math.round(s / 300) * 5);
 function bar() { came = performance.now(); const n = S.now; $('now').hidden = !n && !offline; document.body.classList.toggle('making', !$('now').hidden);
   if (offline) { $('nowwhat').textContent = 'The studio is not running'; $('nowreel').textContent = 'It comes back by itself when it is started'; $('nowstill').hidden = $('pause').hidden = true; $('nowleft').textContent = ''; $('nowfill').style.width = 0; return; }
   if (!n) return;
