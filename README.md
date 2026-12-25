@@ -55,7 +55,7 @@ Then double-click `reel.cmd` on Windows, or run `./reel.sh open`. Point your AI 
 
 **Not sure what to get?** Open "This computer" on the page, or run `python install.py --recommend`. Both look at your computer and tell you which models suit it; the page downloads them and shows how far it is. The whole table is in [MODELS.md](MODELS.md).
 
-We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot four to eight. On smaller cards we go by what other people measured. Mac, AMD and Linux are untested. If you try one, tell us what happened.
+We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot four to eight. On smaller cards we go by what other people measured. On Linux and Mac our automatic tests pass, but nobody has filmed there yet, and AMD cards are untested. If you try one, tell us what happened.
 
 No such card? You still have three ways to film:
 
