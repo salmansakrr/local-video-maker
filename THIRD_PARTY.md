@@ -22,3 +22,5 @@ Only the fonts are in this repository. Everything else is downloaded from its ma
 | aiohttp, NumPy, SciPy, OpenCV, Pillow | the studio | Apache 2.0, BSD, BSD, Apache 2.0, MIT-CMU |
 
 Only if you switch them on, and under their own terms and prices: paid models at [fal.ai](https://fal.ai/legal/terms-of-service) with your own key, each model with the terms on its own page there, and a graphics card you rent at a provider of your choice. What you make with them is sent to them.
+
+The same goes for posting by itself: it runs through [upload-post.com](https://www.upload-post.com), a company of its own, with your account, under its terms and those of each platform. The video and its words are sent there when you hand it over.

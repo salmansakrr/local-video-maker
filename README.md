@@ -94,11 +94,18 @@ You can cut a whole video here without ever asking an AI. Everything plays at on
 | **Sound** | record your voice, take out noise, room and phone effects, loudness that changes, music that goes down under talk, sounds |
 | **Out** | up to 4K, 24, 30 or 60, tall, square or wide, GIF, MP3, WAV, subtitles, cover picture. No watermark |
 
-There is also a calendar for what you will post and where, and you can open the studio on your phone at home with a code. That is off until you switch it on.
+You can also open the studio on your phone at home, with a code. That is off until you switch it on.
+
+### The posting plan
+
+A calendar for all your channels, with a month, a week, a board and your results. Every channel has its own posting times; drop a video on a free one, or let the plan fill them. Each place gets its own title and words, which Claude can write after watching the film.
+
+- **By hand, free:** the studio reminds you when it is time. The video and the words are ready to take along, on your phone too, and the whole plan goes into your calendar app.
+- **By itself:** hand a video over ahead of time and it goes online on YouTube, TikTok, Instagram and Facebook at its hour, even when your computer is off. This runs through [upload-post.com](https://www.upload-post.com), a company of its own, with your account and key. Their free plan had 10 uploads a month without TikTok when we looked on 25 December 2026. You see every word and every account before you say yes, and you can take it back until it goes out. Claude cannot press that button.
 
 ## What it cannot do
 
-Paid models and rented cards were tested against a pretend fal and a pretend machine, and the prices and settings against the real fal. We have not yet paid for a real one; tell us how yours went. It does not post for you, follow a moving face by itself, or open Premiere and CapCut projects. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
+Paid models and rented cards were tested against a pretend fal and a pretend machine, and the prices and settings against the real fal. We have not yet paid for a real one; tell us how yours went. Posting by itself was tested against a pretend service, not yet with a real account. It does not follow a moving face by itself, or open Premiere and CapCut projects. It does not count your views by itself. It cannot judge a joke or hear whether the music fits. Voices and faces are good, not perfect, and some shots need three tries. Shots are two to six seconds long. You still need an idea worth watching, and that is what the guide is for.
 
 ## Fair use
 

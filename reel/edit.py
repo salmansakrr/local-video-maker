@@ -715,6 +715,14 @@ def still_of(path: Path, at: float) -> bytes:
     return cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 94])[1].tobytes()
 
 
+@lru_cache(maxsize=300)
+def small_still(path: Path, changed: float) -> bytes:
+    """A little picture for a list. `changed` only makes a new version of the file count as new."""
+    f = cv2.imdecode(np.frombuffer(still_of(path, .5), np.uint8), cv2.IMREAD_COLOR)
+    wide = 200
+    return cv2.imencode(".jpg", cv2.resize(f, (wide, round(f.shape[0] * wide / f.shape[1])), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 84])[1].tobytes()
+
+
 @lru_cache(maxsize=200)
 def loudness_of(path: Path, changed: float) -> list[int]:
     """0 to 99, twenty times a second. `changed` only makes a new version of the file count as new."""

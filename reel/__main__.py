@@ -15,6 +15,8 @@
   reel back|steady|cutout NAME shot  a copy of a shot: backwards, without the shaking, or without its green background
   reel beats NAME tune               the seconds on which a tune beats, to cut on
   ... --with here | --with MODEL     make, draw, film, music: on this computer, or with a paid model of the person's list    --pay CODE  after they said yes to the price; the code comes with it
+  reel plan                          what goes out when, and the free times
+  reel plan put FILE.json            adds or changes one post: {"reel": NAME, "date": "next" or "2026-12-27T18:00", "out": {"tiktok": {"text": "..."}}}, with "id" to change one. See guide/posting.md
   reel paid                          which paid models are set up, and what was spent this month
   reel rent                          prints the command that gets a rented machine ready
   reel wait [NAME]                   until the work is done    reel jobs | stop NAME | pause | go | close
@@ -157,6 +159,8 @@ def main(argv: list[str]) -> int:
         return show({"name": made["name"], "file": str(project.folder(made["name"]) / "reel.json"), "page": f"{config.URL}/#{made['name']}"})
     if cmd == "jobs":
         return show([brief(j) for j in ask("/api")["jobs"]])
+    if cmd == "plan":
+        return show(plan(rest))
     if cmd == "paid":
         return show(ask("/api/paid"))
     if cmd == "rent":
@@ -184,6 +188,41 @@ def main(argv: list[str]) -> int:
     if flags.get("--later"):
         return show([brief(j) for j in asked])
     return done(wait({j["id"] for j in asked}))
+
+
+def plan(words: list[str]) -> dict:
+    """The posting plan. Putting something online is not among the commands: that is the person's button."""
+    now = ask("/api/plan")
+    if words[:1] == ["put"] and len(words) > 1:
+        try:
+            wish = json.loads(project.local(words[1]).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ReelError(f"That file could not be read: {exc}") from exc
+        old = next((p for p in now["posts"] if p["id"] == wish.get("id")), None)
+        if wish.get("id") and old is None:
+            raise ReelError("There is no post with that id. See:  reel plan")
+        post = {k: wish[k] for k in ("id", "reel", "title", "date", "notes", "stage") if k in wish}
+        if wish.get("channel"):
+            post["channel"] = next((c["id"] for c in now["channels"] if wish["channel"] in (c["id"], c["name"])), wish["channel"])
+        if post.get("date") == "next":
+            post["date"] = now["free"].get(post.get("channel") or (old or {}).get("channel") or next((c["id"] for c in now["channels"]), ""), "")
+            if not post["date"]:
+                raise ReelError("This channel has no times yet. Give a date, or let the person set its times in Plan.")
+        if isinstance(wish.get("out"), dict):          # only what is named changes
+            before = (old or {}).get("out") or {k: {} for k in ("youtube", "tiktok", "instagram", "facebook")}
+            post["out"] = {k: {**o, **{f: v for f, v in wish["out"].get(k, {}).items() if f in ("use", "title", "text")}} for k, o in before.items()}
+        if old is None and wish.get("reel") and "stage" not in post:
+            post["stage"] = "ready" if project.tries(wish["reel"], "cut", "reel") else "making"
+        now = ask("/api/plan", {"post": post})
+        return {"id": now["id"], "page": f"{config.URL}/#/plan", "post": next(brief_post(p, now) for p in now["posts"] if p["id"] == now["id"])}
+    if words:
+        raise ReelError("Say  reel plan  or  reel plan put FILE.json")
+    return {"now": now["now"], "zone": now["zone"], "channels": [{"name": c["name"], "under_every_caption": c.get("tags", ""), "times": c.get("slots", []), "next_free": now["free"].get(c["id"], "")} for c in now["channels"]], "letters": now["most"], "posts": [brief_post(p, now) for p in now["posts"]]}
+
+
+def brief_post(p: dict, now: dict) -> dict:
+    return {**{k: p.get(k) for k in ("id", "title", "reel", "date", "stage")}, "channel": next((c["name"] for c in now["channels"] if c["id"] == p["channel"]), ""), "by_itself": (p.get("auto") or {}).get("state", ""),
+            "out": {k: {f: o[f] for f in ("title", "text", "done", "url", "views") if o.get(f)} for k, o in p["out"].items() if o["use"]}}
 
 
 def show(value) -> int:

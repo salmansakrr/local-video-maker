@@ -18,7 +18,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import config, director, edit, effects, engine, get, hear, jobs, keys, letters, looks, make, models, motion, paid, planner, project, recipes, rent, server, share          # noqa: E402
+from reel import config, director, edit, effects, engine, get, hear, jobs, keys, letters, looks, make, models, motion, paid, planner, post, project, recipes, rent, server, share          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -566,7 +566,7 @@ class Doors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers=h)).status, 200)
         self.assertEqual((await self.client.get("/api/looks")).status, 200)
         name = project.create("from a phone")
-        for how, path in (("get", "/api/settings"), ("put", "/api/settings"), ("get", "/api/share"), ("get", "/api/computer"), ("post", "/api/downloads"), ("post", "/api/close"), ("post", "/api/luts"), ("delete", f"/api/reels/{name}"), ("post", f"/api/reels/{name}/talk"), ("get", f"/api/reels/{name}/talk"), ("post", f"/api/reels/{name}/show"), ("get", "/api/claude")):
+        for how, path in (("get", "/api/post"), ("post", "/api/post"), ("get", "/api/settings"), ("put", "/api/settings"), ("get", "/api/share"), ("get", "/api/computer"), ("post", "/api/downloads"), ("post", "/api/close"), ("post", "/api/luts"), ("delete", f"/api/reels/{name}"), ("post", f"/api/reels/{name}/talk"), ("get", f"/api/reels/{name}/talk"), ("post", f"/api/reels/{name}/show"), ("get", "/api/claude")):
             self.assertEqual((await getattr(self.client, how)(path, headers=h)).status, 403, path)
 
     async def test_switching_off_shuts_out_who_is_already_in(self):
@@ -597,6 +597,10 @@ class Doors(unittest.IsolatedAsyncioTestCase):
         for _ in range(8):
             await self.client.post("/api/open", json={"code": "x"}, headers={"X-Reel": "1"})
         self.assertEqual((await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers={"X-Reel": "1"})).status, 429)
+
+    async def test_claude_cannot_put_anything_online(self):
+        r = await self.client.post("/api/post", json={"look": "x"}, headers={"X-Reel": "1", "X-Test-Near": "1", "X-Reel-Who": "claude"})
+        self.assertIn("up to the person", (await r.json())["error"])
 
     async def test_other_sites_cannot_ask(self):
         self.assertEqual((await self.client.post("/api/plan", json={}, headers={"X-Test-Near": "1"})).status, 403)
@@ -808,6 +812,185 @@ class Money(unittest.TestCase):
         self.assertIs(line.add(name, "film", "b", pay=self.model), other)          # not bought twice while it is being made
         line.paused = True
         self.assertIsNone(line._next("paid"))
+
+
+class Posting(unittest.TestCase):
+    """The calendar's times, the reminder, and handing a video over exactly once. Nothing here goes online."""
+
+    def setUp(self):
+        from datetime import datetime, timedelta
+
+        from tests import fake_post
+        box = Path(tempfile.mkdtemp())
+        self.fake, self.key, self.told = fake_post.Service(), fake_post.KEY, []
+        self.patches = [unittest.mock.patch.multiple(planner, SAVED=box / "p.json", FILMS=box / "posts"), unittest.mock.patch.object(keys, "PLACE", box / "k.json"), unittest.mock.patch.object(config, "HOME", box),
+                        unittest.mock.patch.multiple(post, SITE=self.fake.url, tell=lambda *a: self.told.append(a))]
+        for p in self.patches:
+            p.start()
+        self.addCleanup(self.close)
+        self.name = project.create(f"goes out {time.time_ns()}")
+        made = project.next_file(self.name, "cut", "reel", ".mp4")
+        made.parent.mkdir(parents=True, exist_ok=True)
+        made.write_bytes(_clip())
+        keys.put("post", self.key)
+        channel = planner.set_channel({"name": "Mine", "tags": "#film", "profile": "me", "slots": [{"at": "18:00", "days": [0, 1, 2, 3, 4, 5, 6]}]})["channels"][0]
+        self.channel, self.soon = channel["id"], (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%dT18:00")
+        d = planner.set_post({"title": "One", "reel": self.name, "stage": "ready", "date": self.soon, "out": {k: {"use": k in ("youtube", "tiktok"), "title": "A title", "text": f"Words for {k} é"} for k in planner.PLACES}})
+        self.id = d["id"]
+
+    def close(self):
+        for p in self.patches:
+            p.stop()
+        self.fake.close()
+
+    def one(self) -> dict:
+        return next(p for p in planner.load()["posts"] if p["id"] == self.id)
+
+    def state(self, wanted: str) -> dict:
+        for _ in range(100):
+            if self.one()["auto"].get("state") == wanted:
+                return self.one()["auto"]
+            time.sleep(.05)
+        self.fail(f"{self.one()['auto']} is not {wanted}")
+
+    def hand(self, now=False):
+        return post.go(post.look(self.id, now)["code"])
+
+    def test_free_times(self):
+        from datetime import datetime
+        data = planner.load()
+        monday = datetime(2026, 12, 28, 12)
+        planner.set_channel({"id": self.channel, "name": "Mine", "slots": [{"at": "18:00", "days": [0]}, {"at": "09:00", "days": [2]}]})
+        data = planner.load()
+        self.assertEqual(planner.next_free(data, self.channel, monday), "2026-12-28T18:00")
+        data["posts"][0]["date"] = "2026-12-28T18:00"
+        self.assertEqual(planner.next_free(data, self.channel, monday), "2026-12-30T09:00")
+        self.assertEqual(planner.next_free({"channels": [{"id": "x"}], "posts": []}, "x"), "")
+        for title in ("Two", "Three"):
+            planner.set_post({"title": title, "stage": "ready"})
+        d = planner.fill()
+        self.assertEqual(d["given"], 2)
+        dates = [p["date"] for p in d["posts"]]
+        self.assertEqual(len(set(dates)), 3)
+        self.assertLess(dates[1], dates[2])
+        with self.assertRaises(ReelError):
+            planner.set_channel({"name": "x", "slots": [{"at": "25:00", "days": [1]}]})
+
+    def test_handed_over_once_and_exactly_as_shown(self):
+        q = post.look(self.id)
+        self.assertEqual([(p["id"], p["account"], p["text"]) for p in q["places"]], [("youtube", "@mine", "Words for youtube é\n\n#film"), ("tiktok", "@mine", "Words for tiktok é\n\n#film")])
+        self.assertEqual(self.fake.sent, [])          # showing it sends nothing
+        post.go(q["code"])
+        auto = self.state("waiting")
+        with self.assertRaises(ReelError):
+            post.go(q["code"])
+        with self.assertRaises(ReelError):
+            post.look(self.id)
+        sent = self.fake.sent[0]
+        self.assertEqual((len(self.fake.sent), sent["places"], sent["user"], sent["video"]), (1, ["youtube", "tiktok"], "me", _clip()))
+        self.assertEqual((sent["youtube_title"], sent["youtube_description"], sent["tiktok_title"], sent["is_ai_generated"]), ("A title", "Words for youtube é\n\n#film", "Words for tiktok é\n\n#film", "true"))
+        from datetime import datetime
+        self.assertEqual(datetime.fromisoformat(sent["scheduled_date"].replace("Z", "+00:00")).timestamp(), datetime.fromisoformat(self.soon).timestamp())
+        for change in ({"date": "2027-01-01T10:00"}, {"reel": ""}, {"remove": True}, {"out": {"tiktok": {"use": True, "text": "other"}}}):
+            with self.assertRaises(ReelError, msg=str(change)):
+                planner.set_post({"id": self.id, **change})
+        planner.set_post({"id": self.id, "notes": "a note is fine"})
+        post.back(self.id)
+        self.assertEqual((self.fake.waiting, self.one()["auto"]), ({}, {}))
+        planner.set_post({"id": self.id, "date": "2027-01-01T10:00"})
+        self.assertEqual(auto["job"], "job1")
+
+    def test_a_yes_counts_only_for_what_was_shown(self):
+        q = post.look(self.id)
+        planner.set_post({"id": self.id, "date": self.soon[:-5] + "19:00"})
+        with self.assertRaisesRegex(ReelError, "changed"):
+            post.go(q["code"])
+        self.assertEqual(self.fake.sent, [])
+
+    def test_a_lost_answer_never_sends_twice(self):
+        self.fake.lose = True
+        self.hand()
+        self.state("unsure")
+        with self.assertRaises(ReelError):
+            post.look(self.id)
+        post.check()
+        self.assertEqual(self.state("waiting")["job"], "job1")
+        self.assertEqual(len(self.fake.sent), 1)
+
+    def test_one_that_never_arrived_can_go_again(self):
+        self.fake.lose = True
+        self.hand()
+        self.state("unsure")
+        self.fake.waiting.clear()
+        post.check()
+        self.state("unsure")          # too early to say
+        planner.mark(self.id, auto={**self.one()["auto"], "at": time.time() - 3000})
+        post.check()
+        self.state("failed")
+        self.fake.lose = False
+        self.hand()
+        self.state("waiting")
+
+    def test_how_it_went(self):
+        self.hand(now=True)
+        auto = self.state("waiting")
+        self.assertEqual(self.fake.sent[0]["async_upload"], "true")
+        self.fake.status[auto["run"]] = {"status": "completed", "results": [{"platform": "youtube", "success": True, "post_url": "https://youtu.be/x"}, {"platform": "tiktok", "success": False, "message": "Too long"}]}
+        post.check()
+        p = self.one()
+        self.assertEqual((p["auto"]["state"], p["auto"]["wrong"], p["out"]["youtube"]["done"], p["out"]["youtube"]["url"], p["out"]["tiktok"]["done"], p["stage"]), ("failed", {"tiktok": "Too long"}, True, "https://youtu.be/x", False, "ready"))
+        self.assertEqual([x["id"] for x in post.look(self.id, True)["places"]], ["tiktok"])          # only what is missing goes again
+        self.hand(now=True)
+        self.fake.status[self.state("waiting")["run"]] = {"status": "completed", "results": [{"platform": "tiktok", "success": True, "post_url": "javascript:alert(1)"}]}
+        post.check()
+        self.assertEqual((self.one()["stage"], self.one()["auto"]["state"], self.one()["out"]["tiktok"]["url"]), ("posted", "posted", ""))
+        self.assertEqual(len(self.told), 2)
+
+    def test_what_is_missing_is_said_in_plain_words(self):
+        for change, says in (({"date": "2026-01-01T10:00"}, "over or too close"), ({"date": ""}, "day and a time"), ({"date": self.soon, "out": {"instagram": {"use": True}, **{k: {"use": False} for k in ("youtube", "tiktok", "facebook")}}}, "Instagram is not connected"),
+                             ({"out": {"facebook": {"use": True}, **{k: {"use": False} for k in ("youtube", "tiktok", "instagram")}}}, "sign in again"), ({"out": {"tiktok": {"use": True, "text": "x" * 2300}, **{k: {"use": False} for k in ("youtube", "facebook", "instagram")}}}, "too long")):
+            planner.set_post({"id": self.id, **change})
+            with self.assertRaisesRegex(ReelError, says):
+                post.look(self.id)
+        planner.set_post({"id": self.id, "out": {"tiktok": {"use": True}, **{k: {"use": False} for k in ("youtube", "facebook", "instagram")}}})
+        self.fake.refuse = (403, "TikTok is not in the free plan")
+        self.hand()
+        self.assertIn("TikTok is not in the free plan", self.state("failed")["note"])
+        with self.assertRaisesRegex(ReelError, "refused the key"):
+            post.connect("wrong-key-0123456789abcdef")
+        self.assertEqual(keys.get("post"), self.key)          # a wrong one does not push out the good one
+
+    def test_the_reminder_rings_once(self):
+        from datetime import datetime, timedelta
+        planner.set_post({"id": self.id, "date": (datetime.now() - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M")})
+        with unittest.mock.patch.object(config, "load", lambda: {"remind": False}):
+            post.remind()
+        self.assertEqual(self.told, [])
+        for _ in range(2):
+            post.remind()
+        self.assertEqual(len(self.told), 1)
+        self.assertIn("One", self.told[0][0])
+
+    def test_a_video_from_elsewhere(self):
+        raw = Path(tempfile.mkdtemp()) / "in.mp4"
+        raw.write_bytes(_clip())
+        planner.bring(self.id, raw, "My clip.mp4")
+        p = self.one()
+        self.assertEqual((p["reel"], planner.video(p).read_bytes()), ("", _clip()))
+        bad = Path(tempfile.mkdtemp()) / "in.mp4"
+        bad.write_text("no film")
+        with self.assertRaises(ReelError):
+            planner.bring(self.id, bad, "x.mp4")
+        planner.set_post({"id": self.id, "remove": True})
+        self.assertEqual((list(planner.FILMS.iterdir()), len(list((config.HOME / "removed").iterdir()))), ([], 1))
+
+    def test_the_phone_calendar(self):
+        planner.set_post({"id": self.id, "title": "Hello, world; a \\ and ü" * 5})
+        text = planner.as_calendar()
+        self.assertTrue(all(len(line.encode()) <= 75 for line in text.split("\r\n")))
+        whole = text.replace("\r\n ", "")
+        self.assertEqual((whole.count("BEGIN:VEVENT"), whole.count("BEGIN:VALARM")), (1, 1))
+        self.assertIn("Hello\\, world\\; a \\\\ and ü", whole)
 
 
 class Yes(unittest.IsolatedAsyncioTestCase):

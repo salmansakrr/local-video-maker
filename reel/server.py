@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, computer, config, director, edit, engine, get, jobs, keys, letters, looks, make, models, paid, planner, project, rent, share
+from . import __version__, computer, config, director, edit, engine, get, jobs, keys, letters, looks, make, models, paid, planner, post, project, rent, share
 from .effects import SOUNDS, SR, VOICES
 from .project import ReelError
 
@@ -276,8 +276,81 @@ async def plan(request):
     """The calendar."""
     if request.method == "POST":
         body = await request.json()
-        return web.json_response(planner.set_channel(body["channel"]) if isinstance(body.get("channel"), dict) else planner.set_post(body.get("post") or {}))
-    return web.json_response(planner.load())
+        return web.json_response(plan_view(planner.set_channel(body["channel"]) if isinstance(body.get("channel"), dict) else planner.fill(str(body["fill"])) if "fill" in body else planner.set_post(body.get("post") or {})))
+    return web.json_response(plan_view(planner.load()))
+
+
+def plan_view(data: dict) -> dict:
+    """What the page needs besides the calendar itself."""
+    from datetime import datetime
+    now = datetime.now().astimezone()
+    return {**data, "films": [p["id"] for p in data["posts"] if planner.video(p)], "most": planner.MOST, "remind": config.load()["remind"], "now": now.strftime("%Y-%m-%dT%H:%M"),
+            "zone": f"{now.tzname()}, UTC{now.strftime('%z')[:3]}:{now.strftime('%z')[3:]}", "free": {c["id"]: planner.next_free(data, c["id"]) for c in data["channels"]}}
+
+
+def planned(request) -> dict:
+    found = next((p for p in planner.load()["posts"] if p["id"] == request.match_info["id"]), None)
+    if found is None:
+        raise ReelError("That video is no longer in the calendar.")
+    return found
+
+
+async def plan_file(request):
+    """The video of a post: bringing one in, or taking it along to post it by hand."""
+    import asyncio
+    import uuid
+    p = planned(request)
+    if request.method == "POST":
+        name = Path(request.query.get("file", "")).name
+        incoming = config.HOME / f"_in_{uuid.uuid4().hex}{Path(name).suffix.lower()[:6]}"
+        try:
+            with incoming.open("wb") as out:
+                async for block in request.content.iter_chunked(1 << 20):
+                    await asyncio.to_thread(out.write, block)
+            return web.json_response(plan_view(await asyncio.to_thread(planner.bring, p["id"], incoming, name)))
+        finally:
+            incoming.unlink(missing_ok=True)
+    path = planner.video(p)
+    if path is None:
+        raise ReelError("There is no finished video yet.")
+    kept = re.sub(r"[^A-Za-z0-9]+", "-", p["title"]).strip("-").lower() or "video"
+    return web.FileResponse(path, headers={"Content-Type": mimetypes.guess_type(path.name)[0] or "video/mp4", "Content-Disposition": f'{"inline" if request.query.get("see") else "attachment"}; filename="{kept}{path.suffix}"'})
+
+
+async def plan_cover(request):
+    import asyncio
+    path = planner.video(planned(request))
+    if path is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=await asyncio.to_thread(edit.small_still, path, path.stat().st_mtime), content_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+async def plan_calendar(request):
+    return web.Response(text=planner.as_calendar(), content_type="text/calendar", charset="utf-8", headers={"Content-Disposition": 'attachment; filename="posting-plan.ics"'})
+
+
+async def posting(request):
+    """The posting account, and handing videos over. Only a person at this computer may do it, never Claude."""
+    import asyncio
+    if request.headers.get("X-Reel-Who") == "claude":
+        raise ReelError("Putting videos online is up to the person. Prepare the post in the plan and tell them.")
+    if request.method == "GET":
+        out = {"key": bool(keys.get("post")), "profiles": [], "error": ""}
+        if out["key"]:
+            try:
+                out["profiles"] = await asyncio.to_thread(post.people)
+            except ReelError as exc:
+                out["error"] = str(exc)
+        return web.json_response(out)
+    body = await request.json()
+    if "key" in body:
+        return web.json_response({"profiles": await asyncio.to_thread(post.connect, str(body["key"]))})
+    if body.get("look"):
+        return web.json_response(await asyncio.to_thread(post.look, str(body["look"]), body.get("now") is True))
+    does = next(((f, body[k]) for k, f in (("go", post.go), ("back", post.back), ("let_go", post.let_go)) if body.get(k)), None)
+    if does is None:
+        raise ReelError("That could not be read.")
+    return web.json_response(plan_view(await asyncio.to_thread(does[0], str(does[1]))))
 
 
 async def srt(request):
@@ -295,7 +368,7 @@ async def cover(request):
     return web.Response(body=await asyncio.to_thread(edit.still_of, found[-1], float(request.query.get("at", 0))), content_type="image/jpeg", headers={"Content-Disposition": f'attachment; filename="{name}-cover.jpg"'})
 
 
-CHOICES = {"whisper": ("small.en", "small", "medium"), "claude_model": ("", "opus", "sonnet", "haiku"), "film_frame": ("full", "hd")}
+CHOICES = {"whisper": ("small.en", "small", "medium"), "claude_model": ("", "opus", "sonnet", "haiku"), "film_frame": ("full", "hd"), "remind": (True, False)}
 
 
 WHERE = {"draw": "pictures", "film": "shots", "music": "music"}
@@ -530,7 +603,7 @@ def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
     app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.get("/api/reels/{name}/pulse", pulse), web.get("/api/looks", looks_), web.post("/api/luts", luts), web.get("/api/plan", plan), web.post("/api/plan", plan), web.get("/api/share", share.share), web.put("/api/share", share.share), web.post("/api/open", share.open_),
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.get("/api/reels/{name}/pulse", pulse), web.get("/api/looks", looks_), web.post("/api/luts", luts), web.get("/api/plan", plan), web.post("/api/plan", plan), web.get("/api/plan/posting-plan.ics", plan_calendar), web.post("/api/plan/{id}/file", plan_file), web.get("/api/plan/{id}/file", plan_file), web.get("/api/plan/{id}/cover", plan_cover), web.get("/api/post", posting), web.post("/api/post", posting), web.get("/api/share", share.share), web.put("/api/share", share.share), web.post("/api/open", share.open_),
                     web.get("/api/reels/{name}/versions", versions), web.post("/api/reels/{name}/versions", versions), web.get("/api/reels/{name}/other", other_file), web.post("/api/reels/{name}/keep", keep), web.post("/api/reels/{name}/show", show), web.post("/api/reels/{name}/listen", listen),
                     web.get("/api/paid", paid_), web.put("/api/paid", paid_), web.get("/api/paid/find", paid_find), web.get("/api/rent", rented), web.post("/api/rent", rented), web.post("/api/reels/{name}/no", ask_no), web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
@@ -544,6 +617,7 @@ def main() -> None:
     config.PROJECTS.mkdir(parents=True, exist_ok=True)
     line.after = director.finished
     line.begin()
+    post.begin()
 
     async def run() -> None:
         share._runner = web.AppRunner(build())

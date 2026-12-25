@@ -13,8 +13,8 @@ from . import config
 
 log = logging.getLogger("reel.share")
 LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
-# Not from another device: Claude (it costs money), settings, installing, opening folders, closing, and taking films away.
-OWNER = ("/api/claude", "/api/settings", "/api/downloads", "/api/close", "/api/share", "/api/computer", "/api/luts", "/api/paid", "/api/rent")
+# Not from another device: Claude (it costs money), settings, installing, opening folders, closing, putting videos online, and taking films away.
+OWNER = ("/api/claude", "/api/settings", "/api/downloads", "/api/close", "/api/share", "/api/computer", "/api/luts", "/api/paid", "/api/rent", "/api/post")
 OWNER_END = ("/talk", "/talk/stop", "/show")
 _site: web.TCPSite | None = None
 _runner: web.AppRunner | None = None
