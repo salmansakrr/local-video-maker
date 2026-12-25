@@ -60,10 +60,11 @@ Chosen in December 2026 for four things together: they run at home, people speak
 
 In the order we would try it:
 
-1. **The better decoder.** LTX-2.5 comes with two. The light one gives softer faces. The studio gets the better one by default; if you brought your own ComfyUI, check that you have `ltx-2.5-video-vae-bf16.safetensors`.
-2. **A better opening picture.** The film keeps its sharpness and its light. See [guide/pictures.md](guide/pictures.md).
-3. **Another try.** Two or three takes of an important shot beat any setting.
-4. **RAM.** From 32 to 64 GB does more for a small card than people expect.
+1. **A better opening picture.** The film keeps its sharpness and its light. See [guide/pictures.md](guide/pictures.md).
+2. **Another try.** Two or three takes of an important shot beat any setting.
+3. **RAM.** From 32 to 64 GB does more for a small card than people expect.
+
+**What did not help: the full decoder.** LTX-2.5 comes with two decoders, and the full one is described as sharper. We filmed one shot once and finished it both ways (full HD, five seconds, a talking man, 16 GB card). Side by side the faces, hair, hands and cloth look the same; the light one even kept a little more texture. So the studio uses the light one. That was one shot: if you want to try it on yours, put `ltx-2.5-video-vae-bf16.safetensors` in the `vae` folder and take the light file out.
 
 ## Choosing yourself
 

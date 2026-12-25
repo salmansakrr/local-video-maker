@@ -87,7 +87,7 @@ def has(node: str, field: str) -> set[str]:
         return set()
 
 
-ROLES = {"film": {"model": ("film_int8", "film_q8", "film_q4", "film_small"), "reader": ("reader", "reader_small"), "decoder": ("decoder", "decoder_light"), "voice": ("voice",), "doubler": ("doubler",)},
+ROLES = {"film": {"model": ("film_int8", "film_q8", "film_q4", "film_small"), "reader": ("reader", "reader_small"), "decoder": ("decoder_light", "decoder"), "voice": ("voice",), "doubler": ("doubler",)},
          "qwen": {"model": ("qwen_int8", "qwen_q4"), "fast": ("qwen_fast",), "reader": ("qwen_reader",), "decoder": ("qwen_decoder",)},
          "klein": {"model": ("klein",), "reader": ("klein_reader",), "decoder": ("klein_decoder",)}, "music": {"model": ("ace",)}}
 

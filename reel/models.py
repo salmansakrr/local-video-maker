@@ -36,9 +36,9 @@ FILES = {
 _REST = ["voice", "doubler"]
 SETS = {
     "film": {
-        "int8": {"name": "LTX-2.5, INT8", "files": ["film_int8", "reader", "decoder", *_REST]},
-        "q8": {"name": "LTX-2.5, Q8", "files": ["film_q8", "reader", "decoder", *_REST]},
-        "q4": {"name": "LTX-2.5, Q4", "files": ["film_q4", "reader", "decoder", *_REST]},
+        "int8": {"name": "LTX-2.5, INT8", "files": ["film_int8", "reader", "decoder_light", *_REST]},
+        "q8": {"name": "LTX-2.5, Q8", "files": ["film_q8", "reader", "decoder_light", *_REST]},
+        "q4": {"name": "LTX-2.5, Q4", "files": ["film_q4", "reader", "decoder_light", *_REST]},
         "small": {"name": "LTX-2.5, small", "files": ["film_small", "reader_small", "decoder_light", *_REST]}},
     "pictures": {
         "qwen-int8": {"name": "Qwen-Image-Edit 2511, INT8", "files": ["qwen_int8", "qwen_fast", "qwen_reader", "qwen_decoder"]},
