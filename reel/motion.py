@@ -192,7 +192,7 @@ def copy(source: Path, target: Path, how: str, colour: str = "") -> None:
     sound, picture = ["-c:a", "aac", "-b:a", "192k"], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p"]
 
     def run(*args: str, cwd=None):
-        return subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(source), *args], capture_output=True, text=True, errors="replace", cwd=cwd)
+        return subprocess.run([FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(source), *args], capture_output=True, text=True, errors="replace", cwd=cwd)
     if how == "back":
         done = run("-vf", "reverse", "-af", "areverse", *picture, *sound, str(part))
     elif how == "steady":

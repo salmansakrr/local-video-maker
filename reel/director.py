@@ -274,7 +274,7 @@ def finished(name: str, all_jobs: list[dict]) -> None:
         if not t["wants"] or t["state"] == "thinking" or any(j["reel"] == name and j["state"] in ("waiting", "working", "stopping") for j in all_jobs):
             return
         since = max((m["at"] for m in t["messages"] if m["who"] != "studio"), default=0)
-        new = [j for j in all_jobs if j["reel"] == name and j.get("ended", 0) >= since - 1 and j["kind"] in ("draw", "film", "music")]
+        new = [j for j in all_jobs if j["reel"] == name and j.get("ended", 0) >= since - 1 and j["kind"] in ("draw", "film", "music") and not j.get("away")]
         if not new:
             return
         t["rounds"] += 1

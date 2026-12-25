@@ -65,16 +65,17 @@ class Jobs:
             threading.Thread(target=self._work, args=(card,), daemon=True).start()
 
     def _save(self) -> None:
-        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
+        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient", "away") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
 
-    def add(self, reel: str, kind: str, item: str = "", patient: bool = False) -> dict:
+    def add(self, reel: str, kind: str, item: str = "", patient: bool = False, away: bool = False) -> dict:
         if kind not in KINDS:
             raise ReelError(f"There is no job called {kind}.")
         with self.wake:
             same = next((j for j in self.all if j["state"] == "waiting" and (j["reel"], j["kind"], j["item"]) == (reel, kind, item)), None)
             if same:
+                same["away"] = bool(same.get("away")) and away
                 return same
-            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": time.time(), "result": None, "patient": patient}
+            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": time.time(), "result": None, "patient": patient, "away": away}
             self.all = [j for j in self.all if j["state"] in ("waiting", "working")] + [j for j in self.all if j["state"] not in ("waiting", "working")][-80:] + [job]
             self._save()
             self.wake.notify_all()

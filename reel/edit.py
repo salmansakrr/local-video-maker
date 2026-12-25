@@ -136,7 +136,8 @@ def timeline(name: str, data: dict) -> tuple[list[dict], float]:
     """Every clip with its file, number of frames and place in the reel."""
     out, at, rate = [], 0.0, rate_of(data)
     for n, c in enumerate(data["edit"]["clips"], 1):
-        c = dict(c, number=n, rate=rate)
+        c = {k: v for k, v in c.items() if k not in ("file", "still", "before")}          # which file is read is decided here, never by the plan
+        c.update(number=n, rate=rate)
         c["speed"] = min(4.0, max(.25, float(c.get("speed") or 1)))
         if "card" in c:
             c["speed"], count = 1.0, round(float(c.get("seconds", 2.8)) * rate)
@@ -726,7 +727,7 @@ def as_other(path: Path, kind: str) -> Path:
         return target
     how = {"gif": ["-vf", "fps=12,scale='if(gt(iw,ih),480,-2)':'if(gt(iw,ih),-2,480)':flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"],
            "mp3": ["-vn", "-c:a", "libmp3lame", "-b:a", "256k"], "wav": ["-vn", "-c:a", "pcm_s16le"]}[kind]
-    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-i", str(path), *how, str(target)], capture_output=True)
+    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path), *how, str(target)], capture_output=True)
     if done.returncode:
         raise ReelError("That file could not be made.")
     return target

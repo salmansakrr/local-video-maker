@@ -17,7 +17,7 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def sound(path: Path, rate: int = SR) -> np.ndarray:
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"], capture_output=True).stdout
+    raw = subprocess.run([FFMPEG, "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"], capture_output=True).stdout
     return np.frombuffer(raw, np.float32).copy()
 
 

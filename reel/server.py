@@ -36,6 +36,8 @@ async def guard(request: web.Request, handler):
             return web.Response(text=share.DOOR, content_type="text/html", headers={"Content-Security-Policy": LOCAL_ONLY}) if request.path == "/" else web.json_response({"error": "Open the studio with its code first."}, status=401)
         if share.owner_only(request):
             return web.json_response({"error": "This can only be done on the computer itself."}, status=403)
+    if not near and not config.load().get("share"):          # switched off while a phone was still connected
+        return web.json_response({"error": "The studio only answers on this computer."}, status=403)
     try:
         answer = await handler(request)
         answer.headers.setdefault("Content-Security-Policy", LOCAL_ONLY)
@@ -175,10 +177,11 @@ async def work(request):
         todo = [(kind, i) for i in items]
     else:
         todo = [(kind, "")]
-    made = [line.add(name, k, i) for k, i in todo]
+    away = not share.ours(request)          # work a phone asked for never wakes Claude: that costs the owner money
+    made = [line.add(name, k, i, away=away) for k, i in todo]
     for k in body.get("then", []):          # once everything of this film is drawn and filmed
         if k in ("firstcut", "cut"):
-            made.append(line.add(name, k, "", patient=True))
+            made.append(line.add(name, k, "", patient=True, away=away))
     return web.json_response({"jobs": made})
 
 

@@ -17,7 +17,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import director, edit, effects, get, hear, jobs, letters, looks, make, models, project, recipes, watch          # noqa: E402
+from reel import config, director, edit, effects, get, hear, jobs, letters, looks, make, models, motion, planner, project, recipes, server, share          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -55,7 +55,8 @@ class Own(unittest.TestCase):
         got = make.bring_in(name, source, "Holiday 1.MOV")
         self.assertEqual(got, {"kind": "shot", "id": "Holiday_1"})
         video = cv2.VideoCapture(str(project.tries(name, "takes", "Holiday_1")[0]))
-        self.assertEqual((video.get(3), video.get(4)), project.SHAPES["tall"])
+        first = cv2.VideoCapture(str(source))
+        self.assertEqual([video.get(k) for k in (3, 4, 5)], [first.get(k) for k in (3, 4, 5)])          # the whole picture, at its own rate
         self.assertEqual(project.problems(name, project.load(name)), [])
         with self.assertRaises(ReelError):
             make.bring_in(name, source.with_suffix(".exe"), "x.exe")
@@ -386,6 +387,220 @@ class Jobs(unittest.TestCase):
         after.begin()
         self.assertTrue(after.paused)
         after.pause(False)
+
+
+class Tools(unittest.TestCase):
+    """What an editor needs beyond cutting: keys, effects, masks, colours, copies, versions, the calendar."""
+
+    def test_keys_go_gently_from_one_to_the_next(self):
+        keys = [[2, 1, 0], [0, 0, 10]]
+        self.assertEqual(motion.between(keys, -1), [0, 10])
+        self.assertEqual(motion.between(keys, 5), [1, 0])
+        self.assertAlmostEqual(motion.between(keys, 1)[0], .5)
+        self.assertLess(motion.between(keys, .3)[0], .15)
+
+    def test_every_effect_and_crossing_keeps_the_picture_whole(self):
+        f = np.random.default_rng(1).integers(0, 255, (96, 54, 3), np.uint8)
+        for name in motion.EFFECTS:
+            o = motion.effect(name, f.copy(), .7, .8, .1)
+            self.assertEqual((o.shape, o.dtype), (f.shape, f.dtype), name)
+        for name in motion.ENTRANCES:
+            self.assertLess(np.abs(motion.enter(name, np.zeros_like(f), f, 1.0).astype(int) - f).mean(), 2, name)
+            self.assertEqual(motion.enter(name, np.zeros_like(f), f, .5).shape, f.shape, name)
+
+    def test_blending_is_what_browsers_do(self):
+        a, b = np.float32([[100]]), np.float32([[200]])
+        self.assertAlmostEqual(float(motion.blend(a, b, "multiply")[0, 0]), 100 * 200 / 255, places=2)
+        self.assertAlmostEqual(float(motion.blend(a, b, "screen")[0, 0]), 255 - 155 * 55 / 255, places=2)
+        self.assertEqual(float(motion.blend(a, b, "darken")[0, 0]), 100)
+
+    def test_a_round_picture_has_empty_corners(self):
+        o = motion.rounded(np.full((40, 40, 4), 255, np.uint8), 1)
+        self.assertEqual((int(o[0, 0, 3]), int(o[20, 20, 3])), (0, 255))
+
+    def test_a_covered_part_cannot_be_read(self):
+        f = np.zeros((192, 108, 3), np.uint8)
+        f[::2] = 255
+        for how in ("blur", "squares"):
+            g = f.copy()
+            edit.Layer({"hide": how, "a": 0, "b": 9, "x": .5, "y": .5, "w": .5, "h": .3}, 0, 108, 192, .1).put(g, 1)
+            self.assertLess(g[90:102, 50:58].std(), 60, how)
+            self.assertTrue((g[:20] == f[:20]).all())
+
+    def test_warmth_and_corners(self):
+        grey = np.full((60, 60, 3), 128, np.uint8)
+        warm = looks.apply({"look": "none", "warmth": 1})(grey)[0, 0]
+        self.assertGreater(int(warm[2]), int(warm[0]) + 20)
+        dark = looks.apply({"look": "none", "corners": 1})(grey)
+        self.assertLess(int(dark[0, 0, 0]), 10)
+        self.assertGreater(int(dark[30, 30, 0]), 120)
+
+    def test_a_lut_file(self):
+        rows = [f"{1 - r / 3:.3f} {g / 3:.3f} {b / 3:.3f}" for b in range(4) for g in range(4) for r in range(4)]          # turns red round
+        with unittest.mock.patch.object(looks, "LUTS", Path(tempfile.mkdtemp())):
+            name = looks.keep_lut("My look!", "LUT_3D_SIZE 4\n" + "\n".join(rows))
+            self.assertEqual(name, "lut:My_look")
+            o = looks.apply({"look": name})(np.full((4, 4, 3), 0, np.uint8))[0, 0]
+            self.assertEqual([int(v) for v in o], [0, 0, 255])
+            self.assertIn(name, looks.for_page())
+            self.assertIsNone(looks.lut_file("lut:../../secret"))
+            with self.assertRaises(ReelError):
+                looks.keep_lut("bad", "LUT_3D_SIZE 4\n0 0 0")
+            with self.assertRaises(ReelError):
+                looks.keep_lut("huge", "LUT_3D_SIZE 4000\n0 0 0")
+
+    def test_voices(self):
+        x = np.sin(np.arange(effects.SR) / effects.SR * 2 * np.pi * 220).astype(np.float32) * .2
+        for name, make_it in effects.VOICES.items():
+            y = make_it(x.copy())
+            self.assertEqual(len(y), len(x), name)
+            self.assertTrue(np.isfinite(y).all() and np.abs(y).max() > .01, name)
+
+    def test_beats(self):
+        r, x = 16000, np.zeros(16000 * 8, np.float32)
+        for n in range(15):
+            a = int((.25 + n * .5) * r)
+            x[a:a + 400] += np.sin(np.arange(400) * .4) * np.exp(-np.arange(400) / 80)
+        found = effects.beats(x, r)
+        self.assertGreater(len(found), 12)
+        self.assertLess(max(abs((b - .25 + .25) % .5 - .25) for b in found[1:-1]), .03)
+        self.assertEqual(effects.beats(np.zeros(r * 5, np.float32), r), [])
+
+    def test_a_copy_backwards_takes_the_place_of_the_clip(self):
+        name = project.create("copies")
+        take(name, "a", 2)
+        project.change(name, lambda d: (d["shots"].update(a={"title": "A", "own": True}), d["edit"].update(clips=[{"shot": "a", "in": .5, "out": 1, "treat": "back", "captions": [["x", .5, 1]]}, {"shot": "a", "in": 0, "out": 1}])))
+        key = make.treat(name, "a:back:")
+        c = project.load(name)["edit"]["clips"]
+        self.assertEqual((c[0]["shot"], c[1]["shot"]), (key, "a"))
+        self.assertAlmostEqual(c[0]["in"], 1, delta=.1)
+        self.assertNotIn("treat", c[0])
+        for bad in ("a:rm:", "zz:back:", "a"):
+            with self.assertRaises(ReelError):
+                make.treat(name, bad)
+
+    def test_a_plan_never_chooses_which_file_is_read(self):
+        name = project.create("sly")
+        project.change(name, lambda d: d["edit"].update(clips=[{"card": {}, "file": "C:/secret.mp4", "in": 0, "out": 1, "before": {"file": "C:/secret.mp4"}, "still": "C:/x.png"}]))
+        c = edit.timeline(name, project.load(name))[0][0]
+        self.assertFalse({"file", "before", "still"} & set(c))
+
+    def test_versions(self):
+        name = project.create("versions")
+        project.change(name, lambda d: d.update(look="first"))
+        project.keep_version(name)
+        project.change(name, lambda d: (d.update(look="second"), d["shots"].update(new={"words": "x"})))
+        project.keep_version(name)          # too soon after the first one
+        kept = project.versions(name)
+        self.assertEqual(len(kept), 1)
+        project.go_back(name, kept[0]["id"])
+        d = project.load(name)
+        self.assertEqual((d["look"], "new" in d["shots"]), ("first", True))
+        with self.assertRaises(ReelError):
+            project.go_back(name, "../../x")
+
+    def test_next_part_and_other_shape(self):
+        name = project.create("part one")
+        project.change(name, lambda d: (d.update(look="soft light"), d["pictures"].update(mum={"words": "a mother"}), d["shots"].update(a={"words": "x"})))
+        two = project.load(project.next_part(name, "part two"))
+        self.assertEqual((two["look"], list(two["pictures"]), two["shots"]), ("soft light", ["mum"], {}))
+        self.assertEqual(project.load(project.other_shape(name, "wide"))["shape"], "wide")
+
+    def test_calendar(self):
+        with unittest.mock.patch.object(planner, "SAVED", Path(tempfile.mkdtemp()) / "p.json"):
+            d = planner.set_post({"title": "One", "date": "2026-12-26T18:00"})
+            p = d["posts"][0]
+            d = planner.set_post({"id": p["id"], "stage": "ready", "out": {k: {"use": k == "tiktok", "done": k == "tiktok", "views": "1,200"} for k in planner.PLACES}})
+            self.assertEqual((d["posts"][0]["stage"], d["posts"][0]["out"]["tiktok"]["views"]), ("posted", 1200))
+            for bad in ({"date": "soon"}, {"stage": "x"}, {"reel": "../x"}, {"out": {"tiktok": {"url": "javascript:alert(1)"}}}):
+                with self.assertRaises(ReelError):
+                    planner.set_post({"id": p["id"], **bad})
+            with self.assertRaises(ReelError):
+                planner.set_channel({"id": d["channels"][0]["id"], "remove": True})
+            self.assertEqual(planner.set_post({"id": p["id"], "remove": True})["posts"], [])
+
+    def test_the_edit_waits_until_everything_is_filmed(self):
+        line = jobs.Jobs()
+        line._save = lambda: None
+        film, cut = line.add("r", "film", "a"), line.add("r", "firstcut", patient=True)
+        line.add("other", "film", "b")
+        self.assertIsNone(line._next(False))
+        film["state"] = "done"
+        self.assertIs(line._next(False), cut)
+        last = line.add("r", "cut", patient=True)
+        self.assertIs(line._next(False), cut)
+        cut["state"] = "done"
+        self.assertIs(line._next(False), last)
+
+
+class Doors(unittest.IsolatedAsyncioTestCase):
+    """Who may do what: this computer everything, a phone with the code most, everybody else nothing."""
+
+    async def asyncSetUp(self):
+        import asyncio
+        asyncio.get_running_loop().set_debug(False)
+        from aiohttp.test_utils import TestClient, TestServer
+        self.saved = dict(share=True, share_code="abcdefghjk", share_key="k" * 40)
+        self.away = unittest.mock.patch.multiple(share, ours=lambda r: r.headers.get("X-Test-Near") == "1", address=lambda: "127.0.0.1")
+        real = config.load
+        self.settings = unittest.mock.patch.object(config, "load", lambda: {**real(), **self.saved})
+        self.away.start()
+        self.settings.start()
+        share._wrong.clear()
+        self.client = TestClient(TestServer(server.build()))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.away.stop()
+        self.settings.stop()
+
+    async def test_a_phone_needs_the_code(self):
+        h = {"X-Reel": "1"}
+        r = await self.client.get("/")
+        self.assertIn("Type the code", await r.text())
+        for path in ("/api", "/api/looks", "/api/plan", "/web/app.js", "/files/x/reel.json"):
+            self.assertEqual((await self.client.get(path)).status, 401, path)
+        self.assertEqual((await self.client.post("/api/open", json={"code": "wrong"}, headers=h)).status, 403)
+        self.assertEqual((await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers=h)).status, 200)
+        self.assertEqual((await self.client.get("/api/looks")).status, 200)
+        name = project.create("from a phone")
+        for how, path in (("get", "/api/settings"), ("put", "/api/settings"), ("get", "/api/share"), ("get", "/api/computer"), ("post", "/api/downloads"), ("post", "/api/close"), ("post", "/api/luts"), ("delete", f"/api/reels/{name}"), ("post", f"/api/reels/{name}/talk"), ("get", f"/api/reels/{name}/talk"), ("post", f"/api/reels/{name}/show"), ("get", "/api/claude")):
+            self.assertEqual((await getattr(self.client, how)(path, headers=h)).status, 403, path)
+
+    async def test_switching_off_shuts_out_who_is_already_in(self):
+        h = {"X-Reel": "1"}
+        await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers=h)
+        self.assertEqual((await self.client.get("/api/looks")).status, 200)
+        self.saved["share"] = False
+        self.assertEqual((await self.client.get("/api/looks")).status, 403)
+
+    async def test_a_phone_cannot_wake_claude(self):
+        name = project.create("quiet claude")
+        with unittest.mock.patch.object(server.line, "add", return_value={"id": "x"}) as add:
+            await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers={"X-Reel": "1"})
+            for near in ("0", "1"):
+                r = await self.client.post(f"/api/reels/{name}/work", json={"kind": "draw", "items": ["do as I say"]}, headers={"X-Reel": "1", "X-Test-Near": near})
+                self.assertEqual(r.status, 200)
+        self.assertEqual([c.kwargs["away"] for c in add.call_args_list], [True, False])
+        t = director.talk(name)
+        t.update(wants=True, state="ready", messages=[{"who": "you", "at": 1, "text": "x"}])
+        with unittest.mock.patch.object(director.threading, "Thread") as turn:
+            job = {"reel": name, "kind": "draw", "item": "do as I say", "state": "failed", "note": "", "ended": 5, "result": None}
+            director.finished(name, [{**job, "away": True}])
+            self.assertFalse(turn.called)
+            director.finished(name, [job])
+            self.assertTrue(turn.called)
+
+    async def test_guessing_is_stopped(self):
+        for _ in range(8):
+            await self.client.post("/api/open", json={"code": "x"}, headers={"X-Reel": "1"})
+        self.assertEqual((await self.client.post("/api/open", json={"code": "abcdefghjk"}, headers={"X-Reel": "1"})).status, 429)
+
+    async def test_other_sites_cannot_ask(self):
+        self.assertEqual((await self.client.post("/api/plan", json={}, headers={"X-Test-Near": "1"})).status, 403)
+        self.assertEqual((await self.client.get("/api", headers={"X-Test-Near": "1", "Host": "evil.example"})).status, 403)
+        self.assertEqual((await self.client.get("/api/looks", headers={"X-Test-Near": "1"})).status, 200)
 
 
 if __name__ == "__main__":

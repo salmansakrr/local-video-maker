@@ -64,7 +64,7 @@ def sheets(path: Path, out: Path) -> list[Path]:
 
 
 def measure(path: Path) -> dict:
-    text = subprocess.run([hear.FFMPEG, "-hide_banner", "-i", str(path), "-vf", "blackdetect=d=0.12,freezedetect=n=0.001:d=0.7", "-af", "silencedetect=n=-50dB:d=0.8,ebur128=peak=true",
+    text = subprocess.run([hear.FFMPEG, "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", str(path), "-vf", "blackdetect=d=0.12,freezedetect=n=0.001:d=0.7", "-af", "silencedetect=n=-50dB:d=0.8,ebur128=peak=true",
                            "-f", "null", "-"], capture_output=True).stderr.decode("utf-8", "replace")
     tail = text[text.rfind("Summary:"):] if "Summary:" in text else ""
 

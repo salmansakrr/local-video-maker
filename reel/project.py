@@ -84,7 +84,9 @@ def keep_version(name: str, every: float = 300) -> None:
     if not path.is_file() or (old and time.time() - old[-1].stat().st_mtime < every) or (old and old[-1].read_bytes() == path.read_bytes()):
         return
     box.mkdir(exist_ok=True)
-    target = box / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    now = time.time()
+    while (target := box / f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}.json").exists():          # never over one that is kept
+        now += 1
     target.write_bytes(path.read_bytes())
     for p in old[:-59]:
         p.unlink()
@@ -105,8 +107,8 @@ def go_back(name: str, version: str) -> None:
     if not re.fullmatch(r"\d{8}-\d{6}", version) or not (path := folder(name) / "versions" / f"{version}.json").is_file():
         raise ReelError("That version is not here.")
     with _lock:
-        keep_version(name, 0)
         now, old = load(name), json.loads(path.read_text(encoding="utf-8"))
+        keep_version(name, 0)
         for group in ("pictures", "shots", "music"):          # what was made since stays on the shelf
             old[group] = {**now[group], **old.get(group, {})}
         save(name, old)
