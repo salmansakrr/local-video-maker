@@ -51,7 +51,7 @@ get() {  # folder, address, bytes, sha256
     if [ "$(stat -c %s "$f" 2>/dev/null)" != "$3" ]; then
       curl -fL --retry 8 --retry-delay 3 -C - --progress-bar -o "$f" "$2" || { say "It broke off. Run this again to go on."; BAD=1; return; }
     fi
-    if echo "$4  $f" | sha256sum -c --status; then touch "$f.ok"; else say "${2##*/} arrived broken and was removed. Run this again."; rm -f "$f"; BAD=1; fi
+    if [ "$(sha256sum < "$f" | cut -c1-64)" = "$4" ]; then touch "$f.ok"; else say "${2##*/} arrived broken and was removed. Run this again."; rm -f "$f"; BAD=1; fi
   fi
 }
 """
