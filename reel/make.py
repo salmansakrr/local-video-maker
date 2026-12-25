@@ -50,7 +50,17 @@ def draw(name: str, key: str, **how) -> Path:
     graph = recipes.picture(f"{p['words'].strip()} {style}", [engine.upload(r) for r in refs], _seed(p, name, "pictures", key), data["shape"], f"{name}_{key}")
     target = next_file(name, "pictures", key, ".png")
     engine.run(graph, target, **how)
-    return target
+    return not_blank(target)
+
+
+def not_blank(path: Path) -> Path:
+    """An engine with a wrong setting hands back a black picture and calls it a success. That must never count as done."""
+    import cv2
+    picture = cv2.imread(str(path)) if path.suffix == ".png" else cv2.VideoCapture(str(path)).read()[1]
+    if picture is None or picture.std() < 3:
+        path.unlink(missing_ok=True)
+        raise ReelError("The engine gave back an empty picture. If this keeps happening, start ComfyUI without extra switches and look at engine.log.")
+    return path
 
 
 def film(name: str, key: str, **how) -> Path:
@@ -72,7 +82,7 @@ def film(name: str, key: str, **how) -> Path:
                          **{role: engine.upload(path) for role, path in held.items()})
     target = next_file(name, "takes", key, ".mp4")
     engine.run(graph, target, **how)
-    return target
+    return not_blank(target)
 
 
 def play(name: str, key: str, **how) -> Path:

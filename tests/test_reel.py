@@ -109,6 +109,16 @@ class Edit(unittest.TestCase):
         self.assertGreater(np.abs(cv2.imread(str(last)).astype(int) - cv2.imread(str(first))).mean(), 1)
 
 
+class Blank(unittest.TestCase):
+    def test_a_black_picture_never_counts_as_done(self):
+        name = project.create("blank")
+        path = project.next_file(name, "pictures", "a", ".png")
+        cv2.imwrite(str(path), np.zeros((90, 50, 3), np.uint8))
+        with self.assertRaises(ReelError):
+            make.not_blank(path)
+        self.assertFalse(path.exists())
+
+
 class Hearing(unittest.TestCase):
     def test_spelling_does_not_matter_when_comparing(self):
         self.assertGreater(hear.match("WHO IS MAKING MY CALLS?!", "who is making my calls"), .95)

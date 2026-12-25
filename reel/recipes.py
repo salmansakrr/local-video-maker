@@ -32,7 +32,8 @@ def picture(words: str, refs: list[str], seed: int, shape: str, tag: str) -> dic
     w, h = PICTURE_SIZE[shape]
     g = {"unet": node("UnetLoaderGGUF", unet_name=PICTURE_MODEL),
          "lora": node("LoraLoaderModelOnly", model=["unet", 0], lora_name=PICTURE_FILES["lora"], strength_model=1.0),
-         "shift": node("ModelSamplingAuraFlow", model=["lora", 0], shift=3.1),
+         "attention": node("ModelAttentionBackend", model=["lora", 0], attention="pytorch attention"),          # with SageAttention this model draws black
+         "shift": node("ModelSamplingAuraFlow", model=["attention", 0], shift=3.1),
          "norm": node("CFGNorm", model=["shift", 0], strength=1.0),
          "clip": node("CLIPLoader", clip_name=PICTURE_FILES["clip"], type="qwen_image"),
          "vae": node("VAELoader", vae_name=PICTURE_FILES["vae"]),
