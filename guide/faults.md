@@ -7,6 +7,7 @@ First **delete**, then rewrite. Most faults are caused by a word you wrote, and 
 | You see | Usual reason | Do |
 |---|---|---|
 | Another face | described again in new words, or drawn from a copy | draw from the master picture, describe only the change |
+| The same stranger twice, or an empty hall behind them | "guests behind her" says too little | describe the two nearest ones, each different (age, hair, clothes), then "many small blurred guests of all ages fill the rows" |
 | Face drifts within the shot | too long, or turns away and back | 3 to 4 seconds, keep facing us |
 | Lips do not move | beard, hand or shadow on the mouth in the picture | draw the lips clearly, a little open |
 | The wrong one speaks | nobody was told to be quiet | "The man beside her keeps his lips closed" |
