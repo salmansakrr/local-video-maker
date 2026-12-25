@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import config, engine, recipes
+from . import config, engine, paid, recipes
 from .project import ReelError, change, chosen, folder, load, next_file, tries
 
 REAL = ("Photograph from a real film, live action, cinema camera, real people, natural skin with pores, real fabric, real light and shadow, sharp focus. "
@@ -34,7 +34,7 @@ def _seed(item: dict, name: str, kind: str, key: str) -> int:
     return int(item["seed"]) if item.get("seed") is not None and not tries(name, kind, key) else random.randint(1, 2**31)
 
 
-def draw(name: str, key: str, **how) -> Path:
+def draw(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
     data = load(name)
     if key not in data["pictures"]:
         raise ReelError(f"There is no picture called {key} in reel.json.")
@@ -46,8 +46,13 @@ def draw(name: str, key: str, **how) -> Path:
         if path is None:
             raise ReelError(f"Draw picture {other} first: {key} is drawn from it.")
         refs.append(path)
-    engine.start()
     style = data.get("picture_style") or REAL
+    if pay:
+        size = paid.mine()["size"]
+        target = next_file(name, "pictures", key, ".png")
+        return paid.picture(paid.make(job, pay if refs else paid.model("pictures", pay)["text"], "pictures", lambda: paid.build(pay if refs else paid.model("pictures", pay)["text"], f"{p['words'].strip()} {style}", shape=data["shape"], refs=[paid.upload(r) for r in refs], seed=_seed(p, name, "pictures", key), size=size),
+                                      target, f"{name}/{key}", known=pay, **how), target)
+    engine.start()
     graph = recipes.picture(f"{p['words'].strip()} {style}", [engine.upload(r) for r in refs], _seed(p, name, "pictures", key), data["shape"], f"{name}_{key}", engine.files("pictures"))
     target = next_file(name, "pictures", key, ".png")
     engine.run(graph, target, **how)
@@ -64,7 +69,7 @@ def not_blank(path: Path) -> Path:
     return path
 
 
-def film(name: str, key: str, **how) -> Path:
+def film(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
     data = load(name)
     if key not in data["shots"]:
         raise ReelError(f"There is no shot called {key} in reel.json.")
@@ -75,9 +80,19 @@ def film(name: str, key: str, **how) -> Path:
             if path is None:
                 raise ReelError(f"Draw picture {s[field]} first: shot {key} needs it.")
             held[role] = path
-    engine.start()
     words = " ".join(x.strip() for x in (data.get("look", ""), s["words"]) if x.strip())
     avoid = ", ".join(x for x in (s.get("avoid", ""), data.get("avoid", ""), recipes.ALWAYS_AVOID) if x)
+    if pay:
+        use = pay if "start" in held else paid.model("film", pay)["text"]
+        target = next_file(name, "takes", key, ".mp4")
+        raw = paid.make(job, use, "film", lambda: paid.build(use, words, shape=data["shape"], seconds=float(s.get("seconds", 4)), avoid=avoid, seed=_seed(s, name, "takes", key), size=paid.mine()["size"],
+                                                             **{role: paid.upload(path) for role, path in held.items()}), target, f"{name}/{key}", known=pay, **how)
+        try:
+            alike(raw, target, "shot")
+        finally:
+            raw.unlink(missing_ok=True)
+        return not_blank(target)
+    engine.start()
     graph = recipes.film(words, avoid, int(s.get("seconds", 4)), data["shape"], _seed(s, name, "takes", key), engine.files("film"), f"{name}_{key}", frame=config.load()["film_frame"],
                          **{role: engine.upload(path) for role, path in held.items()})
     target = next_file(name, "takes", key, ".mp4")
@@ -85,11 +100,19 @@ def film(name: str, key: str, **how) -> Path:
     return not_blank(target)
 
 
-def play(name: str, key: str, **how) -> Path:
+def play(name: str, key: str, pay: str = "", job: str = "", **how) -> Path:
     data = load(name)
     if key not in data["music"]:
         raise ReelError(f"There is no music called {key} in reel.json.")
     m = data["music"][key]
+    if pay:
+        target, words = next_file(name, "music", key, ".flac"), f"{m['words']}. {int(m.get('bpm', 90))} bpm, {m.get('key', 'C major')}. Instrumental, no voices."
+        raw = paid.make(job, pay, "music", lambda: paid.build(pay, words, seconds=float(m.get("seconds", 30)), seed=_seed(m, name, "music", key)), target, f"{name}/{key}", known=pay, **how)
+        try:
+            alike(raw, target, "music")
+        finally:
+            raw.unlink(missing_ok=True)
+        return target
     engine.start()
     graph = recipes.music(m["words"], float(m.get("seconds", 30)), int(m.get("bpm", 90)), m.get("key", "C major"), _seed(m, name, "music", key), f"{name}_{key}", engine.files("music"))
     target = next_file(name, "music", key, ".flac")
@@ -120,9 +143,28 @@ def still(name: str, shot: str, second: float | None, key: str, take: int | None
     return target
 
 
+def alike(source: Path, target: Path, kind: str) -> int:
+    """Any video, picture or sound, made into the one form everything after this counts on. Gives back the pictures a second."""
+    from . import hear
+    part = target.with_name("_" + target.name)
+    about = subprocess.run([hear.FFMPEG, "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", str(source)], capture_output=True, text=True, errors="replace").stderr
+    found = re.search(r"([\d.]+) fps", about)
+    rate = min(60, max(recipes.FPS, round(float(found[1])))) if found else recipes.FPS          # the whole picture stays, at most 1080 on its short side; the edit decides what is shown
+    how = {"shot": ["-vf", f"fps={rate},scale='if(gt(iw,ih),-2,min(1080,iw))':'if(gt(iw,ih),min(1080,ih),-2)':flags=bicubic,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"],
+           "picture": ["-frames:v", "1"], "music": ["-vn", "-ac", "2", "-ar", "48000"]}[kind]
+    silent = []
+    if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
+        silent = [] if "Audio:" in about else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
+    if done.returncode or not part.exists():
+        part.unlink(missing_ok=True)
+        raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])
+    part.replace(target)
+    return rate
+
+
 def bring_in(name: str, source: Path, title: str, voice: bool = False) -> dict:
     """A file somebody dropped on the page. Phone videos come in every size, speed and rotation, so they are made alike first."""
-    from . import hear
     kind = {".mp4": "shot", ".mov": "shot", ".m4v": "shot", ".webm": "shot", ".mkv": "shot", ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture",
             ".mp3": "music", ".wav": "music", ".flac": "music", ".m4a": "music", ".ogg": "music"}.get(source.suffix.lower())
     kind = "music" if voice and kind else kind          # recorded on the page: only the sound counts
@@ -134,21 +176,7 @@ def bring_in(name: str, source: Path, title: str, voice: bool = False) -> dict:
     while key in have:
         key, n = f"{base}_{n}", n + 1
     target = next_file(name, where, key, {"shot": ".mp4", "picture": ".png", "music": ".flac"}[kind])
-    part = target.with_name("_" + target.name)
-    about = subprocess.run([hear.FFMPEG, "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", str(source)], capture_output=True, text=True, errors="replace").stderr
-    found = re.search(r"([\d.]+) fps", about)
-    rate = min(60, max(recipes.FPS, round(float(found[1])))) if found else recipes.FPS          # the whole picture stays, at most 1080 on its short side; the edit decides what is shown
-    how = {"shot": ["-vf", f"fps={rate},scale='if(gt(iw,ih),-2,min(1080,iw))':'if(gt(iw,ih),min(1080,ih),-2)':flags=bicubic,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"],
-           "picture": ["-frames:v", "1"], "music": ["-vn", "-ac", "2", "-ar", "48000"]}[kind]
-    silent = []
-    if kind == "shot":          # a video without sound gets silence, so everything after this can count on a sound track
-        sounds = "Audio:" in about
-        silent = [] if sounds else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    done = subprocess.run([hear.FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(source), *silent, *how, str(part)], capture_output=True, text=True, errors="replace")
-    if done.returncode or not part.exists():
-        part.unlink(missing_ok=True)
-        raise ReelError("That file could not be opened. " + done.stderr.strip()[-160:])
-    part.replace(target)
+    rate = alike(source, target, kind)
     new = {"title": Path(title).stem[:40], "own": True, "words": "Brought in by the person."} | ({"voice": True} if voice else {})
 
     def add(d: dict) -> None:

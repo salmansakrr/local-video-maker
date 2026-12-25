@@ -14,6 +14,8 @@
   reel still NAME shot id [--at SECONDS]        keep one still of a take as picture id (the last one, to go on from there)
   reel back|steady|cutout NAME shot  a copy of a shot: backwards, without the shaking, or without its green background
   reel beats NAME tune               the seconds on which a tune beats, to cut on
+  ... --with here | --with MODEL     make, draw, film, music: on this computer, or with a paid model of the person's list    --pay  after they said yes to the price
+  reel paid                          which paid models are set up, and what was spent this month
   reel wait [NAME]                   until the work is done    reel jobs | stop NAME | pause | go | close
 """
 from __future__ import annotations
@@ -36,9 +38,10 @@ KIND = {"picture": ("pictures", "pictures", "pick"), "shot": ("shots", "takes", 
 
 
 def ask(path: str, data=None, method: str | None = None) -> dict:
-    request = urllib.request.Request(config.URL + path, None if data is None else json.dumps(data).encode(), {"X-Reel": "1", "Content-Type": "application/json"}, method=method)
+    who = {"X-Reel-Who": "claude"} if os.environ.get("REEL_DIRECTOR") else {}
+    request = urllib.request.Request(config.URL + path, None if data is None else json.dumps(data).encode(), {"X-Reel": "1", "Content-Type": "application/json", **who}, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=60) as reply:
+        with urllib.request.urlopen(request, timeout=120) as reply:
             return json.loads(reply.read())
     except urllib.error.HTTPError as exc:
         try:
@@ -96,7 +99,7 @@ def main(argv: list[str]) -> int:
         elif "=" in a:
             flags[a.partition("=")[0]] = a.partition("=")[2]
         else:          # --shape wide  and  --at 2.5  take the next word
-            flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit") and rest else True
+            flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit", "--with") and rest else True
     if "--help" in flags:
         print(__doc__)
         return 0
@@ -153,6 +156,8 @@ def main(argv: list[str]) -> int:
         return show({"name": made["name"], "file": str(project.folder(made["name"]) / "reel.json"), "page": f"{config.URL}/#{made['name']}"})
     if cmd == "jobs":
         return show([brief(j) for j in ask("/api")["jobs"]])
+    if cmd == "paid":
+        return show(ask("/api/paid"))
     if cmd == "wait":
         return done(wait(reel=rest[0] if rest else "", limit=float(flags.get("--limit") or 0)))
     if cmd == "stop":
@@ -165,7 +170,12 @@ def main(argv: list[str]) -> int:
         kinds["treat"] = "treat"
     if cmd not in kinds:
         raise ReelError(f"There is no command '{cmd}'. See:  reel --help")
-    asked = ask(f"/api/reels/{rest[0]}/work", {"kind": kinds[cmd], "items": rest[1:]})["jobs"]
+    reply = ask(f"/api/reels/{rest[0]}/work", {"kind": kinds[cmd], "items": rest[1:], "with": flags.get("--with", ""), "pay": bool(flags.get("--pay"))})
+    if reply.get("ask"):
+        q = reply["ask"]
+        return show({"needs_ok": True, "cost": q["cost"], "price_unknown_for": q["unknown"], "models": q["models"], "spent_this_month": q["spent"], "limit": q["limit"],
+                     "next": "The person sees the price on the page and decides. End your turn." if os.environ.get("REEL_DIRECTOR") else "Nothing was started. Tell the person the price. After their yes, run the same command with --pay, or with --with here to make it on this computer for nothing."})
+    asked = reply["jobs"]
     if flags.get("--later"):
         return show([brief(j) for j in asked])
     return done(wait({j["id"] for j in asked}))

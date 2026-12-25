@@ -8,6 +8,7 @@ Proof says how sure we are:
 from __future__ import annotations
 
 HF = "https://huggingface.co/"
+COMFY = "v0.47.0"          # the version of ComfyUI these recipes were tested with
 # The exact version of each collection. Newer uploads are not used until somebody has tried them and changed the line here.
 VERSION = {
     "comfyicu/LTX-2.5": "1026e00f808dbd9601911479b22d65b760737dc8",

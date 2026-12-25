@@ -9,7 +9,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, computer, config, director, edit, engine, get, jobs, letters, looks, make, models, planner, project, share
+from . import __version__, computer, config, director, edit, engine, get, jobs, keys, letters, looks, make, models, paid, planner, project, rent, share
 from .effects import SOUNDS, SR, VOICES
 from .project import ReelError
 
@@ -82,7 +82,7 @@ async def state(request):
         except ReelError as exc:
             out.append({"name": n, "title": n, "error": str(exc), "shots": 0, "filmed": 0, "done": False})
     return web.json_response({"version": __version__, "home": str(config.HOME), "projects": str(config.PROJECTS), "reels": out, "paused": line.paused,
-                              "owner": share.ours(request), "jobs": line.all[-60:], "now": jobs.now(line), "getting": get.line.brief(), "sounds": list(SOUNDS), "voices": list(VOICES)})
+                              "owner": share.ours(request), "asks": asks if share.ours(request) else {}, "jobs": line.all[-60:], "now": jobs.now(line), "getting": get.line.brief(), "sounds": list(SOUNDS), "voices": list(VOICES)})
 
 
 async def health(request):
@@ -177,8 +177,22 @@ async def work(request):
         todo = [(kind, i) for i in items]
     else:
         todo = [(kind, "")]
-    away = not share.ours(request)          # work a phone asked for never wakes Claude: that costs the owner money
-    made = [line.add(name, k, i, away=away) for k, i in todo]
+    away, claude = not share.ours(request), request.headers.get("X-Reel-Who") == "claude"
+    where = {"draw": "pictures", "film": "shots", "music": "music"}
+    wish = {"with": str(body["with"])} if body.get("with") else {}
+    pay = {(k, i): paid.who(k, {**data[where[k]].get(i, {}), **wish}) for k, i in todo if k in where}
+    costly = [(k, i, data[where[k]].get(i, {}), m) for (k, i), m in pay.items() if m]
+    if costly and away:
+        raise ReelError("This would use a paid model, so it can only be started on the computer itself.")
+    if costly and not (body.get("pay") is True and not claude) and not (claude and paid.mine()["claude"]):          # nothing is spent before somebody saw the price and said yes
+        import asyncio
+        q = await asyncio.to_thread(paid.quote, costly) | {"kind": kind, "items": items, "then": body.get("then", []), "title": data.get("title", name)}
+        if claude:
+            asks[name] = q
+        return web.json_response({"jobs": [], "ask": q})
+    asks.pop(name, None)
+    # work a phone asked for never wakes Claude: that costs the owner money
+    made = [line.add(name, k, i, away=away, pay=pay.get((k, i), "")) for k, i in todo]
     for k in body.get("then", []):          # once everything of this film is drawn and filmed
         if k in ("firstcut", "cut"):
             made.append(line.add(name, k, "", patient=True, away=away))
@@ -268,15 +282,80 @@ async def cover(request):
 CHOICES = {"whisper": ("small.en", "small", "medium"), "claude_model": ("", "opus", "sonnet", "haiku"), "film_frame": ("full", "hd")}
 
 
+asks: dict[str, dict] = {}          # what Claude wants to pay for, until the person answers
+
+
+async def ask_no(request):
+    asks.pop(request.match_info["name"], None)
+    return web.json_response({})
+
+
+async def paid_(request):
+    """Paid models: the key, which model does what, the limit."""
+    import asyncio
+    if request.method == "PUT":
+        await asyncio.to_thread(paid_change, await request.json())
+    book = paid.month() if request.query.get("list") else []
+    return web.json_response({"key": bool(keys.get("fal")), **paid.mine(), "spent": paid.spent(), "models": {p: [{k: m.get(k) for k in ("id", "name", "why", "price")} | {"own": m in paid.mine()["own"]} for m in paid.offered(p)] for p in paid.MODELS}, "list": book})
+
+
+def paid_change(body: dict) -> None:
+    c = dict(config.load()["paid"])
+    if "key" in body:
+        key = str(body["key"]).strip()
+        if key:
+            if not re.fullmatch(r"[A-Za-z0-9:_\-]{20,300}", key):
+                raise ReelError("That does not look like a key from fal. Copy the whole key.")
+            paid.key_ok(key)
+        else:
+            c["with"] = {}
+        keys.put("fal", key)
+    if "with" in body:
+        chosen = {p: str(v) for p, v in dict(body["with"]).items() if p in paid.MODELS}
+        if any(v and paid.model(p, v) is None for p, v in chosen.items()):
+            raise ReelError("That model is not in your list.")
+        c["with"] = {**c.get("with", {}), **chosen}
+    if "limit" in body:
+        c["limit"] = round(min(100_000.0, max(0.0, float(body["limit"]))), 2)
+    if body.get("size") in ("720p", "1080p", "4k"):
+        c["size"] = body["size"]
+    if "claude" in body:
+        c["claude"] = body["claude"] is True
+    if body.get("add"):
+        new = paid.new_model(body["add"])
+        c["own"] = [*[m for m in c.get("own", []) if (m["part"], m["id"]) != (new["part"], new["id"])], new]
+    if body.get("remove"):
+        c["own"] = [m for m in c.get("own", []) if m["id"] != body["remove"]]
+        c["with"] = {p: "" if v == body["remove"] else v for p, v in c.get("with", {}).items()}
+    config.save(paid=c)
+
+
+async def paid_find(request):
+    import asyncio
+    return web.json_response(await asyncio.to_thread(paid.find, request.query.get("part", "film"), request.query.get("q", "")[:60]))
+
+
+async def rented(request):
+    """The engine on another computer: how to get it ready, and connecting to it."""
+    import asyncio
+    if request.method == "POST":
+        body = await request.json()
+        url = str(body.get("url", "")).strip().rstrip("/")
+        if not url:          # back to this computer
+            keys.put("engine", None)
+            config.save(engine_url=config.DEFAULTS["engine_url"])
+            return web.json_response({"answers": None, "away": False})
+        if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?", url):
+            raise ReelError("An address looks like https://abc123-8188.proxy.runpod.net or http://192.168.1.20:8188")
+        return web.json_response(await asyncio.to_thread(engine.connect, url, str(body.get("password", ""))))
+    away = engine.away()
+    return web.json_response({"url": config.load()["engine_url"] if away else "", "away": away, "state": await asyncio.to_thread(engine.state) if away else None, "command": f"cat > /tmp/lvm.sh <<'LVM'\n{rent.script()}LVM\nbash /tmp/lvm.sh\n", "gb": rent.about()["gb"]})
+
+
 async def settings(request):
     """The few choices a person may want to make. Nothing else in config.json can be changed from the page."""
     if request.method == "PUT":
         body = await request.json()
-        if "engine_url" in body:
-            url = str(body.pop("engine_url")).strip().rstrip("/") or config.DEFAULTS["engine_url"]
-            if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?", url):
-                raise ReelError("An address looks like http://192.168.1.20:8188")
-            config.save(engine_url=url)
         for key, value in body.items():
             if value not in CHOICES.get(key, ()):
                 raise ReelError("That setting does not exist.")
@@ -435,7 +514,7 @@ def build() -> web.Application:
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
                     web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.get("/api/reels/{name}/pulse", pulse), web.get("/api/looks", looks_), web.post("/api/luts", luts), web.get("/api/plan", plan), web.post("/api/plan", plan), web.get("/api/share", share.share), web.put("/api/share", share.share), web.post("/api/open", share.open_),
                     web.get("/api/reels/{name}/versions", versions), web.post("/api/reels/{name}/versions", versions), web.get("/api/reels/{name}/other", other_file), web.post("/api/reels/{name}/keep", keep), web.post("/api/reels/{name}/show", show), web.post("/api/reels/{name}/listen", listen),
-                    web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
+                    web.get("/api/paid", paid_), web.put("/api/paid", paid_), web.get("/api/paid/find", paid_find), web.get("/api/rent", rented), web.post("/api/rent", rented), web.post("/api/reels/{name}/no", ask_no), web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app
 

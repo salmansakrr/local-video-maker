@@ -1,8 +1,10 @@
 """Talks to the engine (ComfyUI): starts it when needed, sends a job, waits, brings the file back."""
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -13,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from . import config, models
+from . import config, keys, models
 from .project import ReelError
 
 log = logging.getLogger("reel.engine")
@@ -21,10 +23,67 @@ START_WAIT, FROZEN_AFTER = 300, 25 * 60          # a shot takes 5 to 7 minutes o
 _mine: subprocess.Popen | None = None            # only an engine we started ourselves is ever stopped
 
 
-def _call(path: str, data: bytes | None = None, kind: str = "application/json", timeout: float = 30) -> bytes:
-    request = urllib.request.Request(config.load()["engine_url"] + path, data, {"Content-Type": kind} if data is not None else {})
-    with urllib.request.urlopen(request, timeout=timeout) as reply:
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """A password must never travel on to another address."""
+    def redirect_request(self, *a, **k):
+        return None
+
+
+_open = urllib.request.build_opener(_Stay).open
+
+
+def away(url: str = "") -> bool:
+    """Is the engine on another computer?"""
+    return urllib.parse.urlparse(url or config.load()["engine_url"]).hostname not in ("127.0.0.1", "localhost", "::1")
+
+
+def _call(path: str, data: bytes | None = None, kind: str = "application/json", timeout: float = 30, url: str = "", login: str | None = None) -> bytes:
+    url = url or config.load()["engine_url"]
+    if login is None:
+        kept = keys.get("engine") or {}
+        login = kept.get("login", "") if kept.get("url") == url else ""          # only ever sent to the computer it belongs to
+    request = urllib.request.Request(url + path, data, {"User-Agent": "local-video-maker", **({"Content-Type": kind} if data is not None else {}), **({"Authorization": login} if login else {})})
+    with _open(request, timeout=timeout) as reply:
         return reply.read()
+
+
+def connect(url: str, password: str) -> dict:
+    """Tries an engine on another computer. Providers protect it in two ways (a password for the browser's sign-in, or a token), so both are tried; what works is kept."""
+    ways = [""] if not password else ["Basic " + base64.b64encode(f"reel:{password}".encode()).decode(), "Bearer " + password]
+    if password and not url.startswith("https://") and away(url) and not re.match(r"http://(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", url):
+        raise ReelError("This address begins with http://, so the password could be read on its way. Use the https:// address your provider shows.")
+    refused = False
+    for login in ways:
+        try:
+            info = json.loads(_call("/system_stats", timeout=20, url=url, login=login))
+            info["system"]
+        except urllib.error.HTTPError as exc:
+            refused = refused or exc.code in (301, 302, 303, 307, 401, 403)
+            continue
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        keys.put("engine", {"url": url, "login": login} if login else None)
+        config.save(engine_url=url)
+        return state(info)
+    raise ReelError(("It answers, but the password is not right." if password else "It answers, but it wants a password. Put in the one you chose at your provider.") if refused else
+                    "Nothing answers at that address. A rented computer can take up to half an hour the first time. Check that it is running and that you copied the whole address.")
+
+
+def state(info: dict | None = None) -> dict:
+    """What the engine has, for the page."""
+    if info is None:
+        try:
+            info = json.loads(_call("/system_stats", timeout=10))
+        except (OSError, ValueError):
+            return {"answers": False, "away": away()}
+    card, ready = (info.get("devices") or [{}])[0], {}
+    for part in ("film", "pictures", "music"):
+        try:
+            files(part)
+            ready[part] = True
+        except ReelError:
+            ready[part] = False
+    return {"answers": True, "away": away(), "card": str(card.get("name", "")).removeprefix("cuda:0 ").split(" : ")[0], "gb": round(card.get("vram_total", 0) / 2**30), "ready": ready}
 
 
 def alive() -> bool:
@@ -45,6 +104,8 @@ def start() -> None:
     if alive():
         return
     c = config.load()
+    if away():
+        raise ReelError(f"The video engine at {c['engine_url']} does not answer. Is the other computer running? To film here again, choose this under This computer.")
     if not installed():
         raise ReelError("The video engine is not installed. Run:  python install.py --engine")
     port = urllib.parse.urlparse(c["engine_url"]).port or 8188
@@ -110,7 +171,7 @@ def files(part: str) -> dict:
         if not missing:
             return out
         gone = gone or missing
-    raise ReelError(f"The {part} model is not complete on this computer (missing: {', '.join(gone)}). Run:  python install.py --models {part}")
+    raise ReelError(f"The {part} model is not complete on {'the other computer' if away() else 'this computer'} (missing: {', '.join(gone)}). " + ("Run the setup command there, see This computer." if away() else f"Run:  python install.py --models {part}"))
 
 
 def upload(path: Path) -> str:

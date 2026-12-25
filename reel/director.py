@@ -31,6 +31,7 @@ RULES = """You are the director inside Local Video Maker. The person sees the st
 - Run the studio with `./reel.sh` in Bash (or `{run}` in PowerShell). Nothing else on this computer is open to you.
 - Drawing, filming and music take minutes to hours. Start them with `--later`, for example `./reel.sh film {name} 1 2 3 --later`, and then END YOUR TURN with one sentence. The studio wakes you when they are ready. Never use `reel wait`, never sleep.
 - firstcut, cut, take and watch are short: wait for them.
+- If a command answers `needs_ok`, the work would use a paid model. The person now sees the price on their page and decides. Do not try another way around it: end your turn with one sentence.
 - Look at every picture and every sheet yourself with Read before you go on.
 - Write to the person in short, plain sentences: what you decided, what is happening, what you need. No file names, no commands, no lists of options. Their language, if it is not English.
 - If they only ask something, answer. If they point at a moment, look at the still they send, fix the cause, and make the video again.
@@ -228,7 +229,8 @@ def _once(name: str, said: str) -> None:
                "--append-system-prompt", RULES.format(name=name, run=RUN, machine=_machine()), *(["--model", c["claude_model"]] if c.get("claude_model") else []),
                *(["--session-id", t["session"]] if fresh else ["--resume", t["session"]])]
     t["doing"], t["stopped"], heard = "Thinking", False, False
-    p = subprocess.Popen(command, cwd=config.HOME, env=surroundings(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+    p = subprocess.Popen(command, cwd=config.HOME, env={**{k: v for k, v in surroundings().items() if k != "FAL_KEY"}, "REEL_DIRECTOR": "1"},          # it never sees the key, and the studio knows who asks
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     t["process"] = p
     errors: list[str] = []

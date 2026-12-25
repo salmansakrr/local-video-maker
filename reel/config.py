@@ -20,6 +20,7 @@ DEFAULTS = {
     "whisper": "small.en",
     "claude_model": "",                         # empty: the one Claude Code uses by itself
     "use": {},                                  # which models: {"film": "q8", "pictures": "qwen-q4"}; empty means the best that is here
+    "paid": {},                                 # paid models: {"with": {"film": "kling/..."}, "limit": 10}; the key itself is not here, see keys.py
     "film_frame": "full",                       # full: 1920 x 1088, hd: 1280 x 704 for smaller cards
 }
 

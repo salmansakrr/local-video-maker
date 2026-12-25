@@ -29,9 +29,9 @@ from reel import computer, config, get as get_file, models          # noqa: E402
 
 TORCH = "https://download.pytorch.org/whl/cu130"
 PYTORCH = ("torch==2.14.1+cu130", "torchvision==0.29.1+cu130", "torchaudio==2.11.0+cu130")
-COMFY = "v0.47.0"          # the version these recipes were tested with
+COMFY = models.COMFY
 GGUF = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
-SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "times.json", "*.log")
+SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "times.json", "spent.json", "planner.json", "luts", "*.log")
 
 
 def run(*args, cwd: Path = HERE) -> None:

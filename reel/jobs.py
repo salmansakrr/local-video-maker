@@ -8,20 +8,21 @@ import time
 import traceback
 import uuid
 
-from . import config, edit, engine, make, project, watch
+from . import config, edit, engine, make, paid, project, watch
 from .project import ReelError
 
 log = logging.getLogger("reel.jobs")
 CARD, KINDS, TRIES = ("draw", "film", "music"), ("draw", "film", "music", "firstcut", "cut", "draft", "watch", "watchtake", "treat"), 3
 TEMPORARY = ("frozen", "lost this job", "stopped answering")
 SAVED = config.HOME / "queue.json"
+AT_ONCE = 4          # paid shots side by side
 TIMES = config.HOME / "times.json"
-GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15, "treat": 15}          # seconds; film is per second of film
+GUESS = {"draw": 110, "film": 75, "music": 90, "firstcut": 40, "cut": 60, "draft": 25, "watch": 20, "watchtake": 15, "treat": 15, "draw_paid": 40, "film_paid": 30, "music_paid": 60}          # seconds; film is per second of film
 
 
 def size(reel: str, kind: str, item: str) -> int:
     """What makes one job longer than another of its kind: the length of a shot."""
-    if kind != "film":
+    if not kind.startswith("film"):
         return 1
     try:
         return int(project.load(reel)["shots"].get(item, {}).get("seconds", 4))
@@ -43,7 +44,31 @@ def expect(reel: str, kind: str, item: str) -> int:
     if same:
         return round(sorted(same)[len(same) // 2])
     near = [t / int(k.split(":")[1]) for k, v in known.items() if k.startswith(kind + ":") for t in v]
-    return round((sorted(near)[len(near) // 2] if near else GUESS[kind]) * n)
+    return round((sorted(near)[len(near) // 2] if near else GUESS.get(kind, 30)) * n)
+
+
+def label(job: dict) -> str:
+    """Paid work takes another time than work on the own card, so the two are remembered apart."""
+    return job["kind"] + ("_paid" if job.get("pay") else "")
+
+
+def lane_of(job: dict) -> str:
+    """The card does one thing at a time. Paid work runs beside it, a few at once."""
+    return "rest" if job["kind"] not in CARD else "paid" if job.get("pay") else "card"
+
+
+def needs(job: dict) -> list[str]:
+    """The pictures this one is made from. It waits while one of them is still being drawn."""
+    if job["kind"] not in ("draw", "film"):
+        return []
+    try:
+        data = project.load(job["reel"])
+        if job["kind"] == "draw":
+            return [str(p) for p in data["pictures"].get(job["item"], {}).get("from", []) if p != job["item"]]
+        s = data["shots"].get(job["item"], {})
+        return [str(s[k]) for k in ("picture", "end_picture") if s.get(k)]
+    except (ReelError, AttributeError, TypeError):
+        return []
 
 
 class Jobs:
@@ -61,21 +86,21 @@ class Jobs:
                 self.all.append({**j, "state": "waiting", "note": ""})
         except (OSError, ValueError, TypeError, KeyError):
             pass
-        for card in (True, False):
-            threading.Thread(target=self._work, args=(card,), daemon=True).start()
+        for lane in ("card", "rest", *["paid"] * AT_ONCE):
+            threading.Thread(target=self._work, args=(lane,), daemon=True).start()
 
     def _save(self) -> None:
-        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient", "away") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
+        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked", "patient", "away", "pay") if k in j} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
 
-    def add(self, reel: str, kind: str, item: str = "", patient: bool = False, away: bool = False) -> dict:
+    def add(self, reel: str, kind: str, item: str = "", patient: bool = False, away: bool = False, pay: str = "") -> dict:
         if kind not in KINDS:
             raise ReelError(f"There is no job called {kind}.")
         with self.wake:
-            same = next((j for j in self.all if j["state"] == "waiting" and (j["reel"], j["kind"], j["item"]) == (reel, kind, item)), None)
+            same = next((j for j in self.all if j["state"] == "waiting" and (j["reel"], j["kind"], j["item"], j.get("pay", "")) == (reel, kind, item, pay)), None)
             if same:
                 same["away"] = bool(same.get("away")) and away
                 return same
-            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": time.time(), "result": None, "patient": patient, "away": away}
+            job = {"id": uuid.uuid4().hex[:8], "reel": reel, "kind": kind, "item": item, "state": "waiting", "note": "", "tries": 0, "asked": max(time.time(), max((j["asked"] for j in self.all), default=0) + 1e-5), "result": None, "patient": patient, "away": away, "pay": pay}
             self.all = [j for j in self.all if j["state"] in ("waiting", "working")] + [j for j in self.all if j["state"] not in ("waiting", "working")][-80:] + [job]
             self._save()
             self.wake.notify_all()
@@ -103,19 +128,20 @@ class Jobs:
             self._save()
             self.wake.notify_all()
 
-    def _next(self, card: bool) -> dict | None:
-        if card and self.paused:
+    def _next(self, lane: str) -> dict | None:
+        if lane != "rest" and self.paused:
             return None
         busy = [j for j in self.all if j["state"] in ("waiting", "working", "stopping")]
         ready = lambda j: not j.get("patient") or not any(o["reel"] == j["reel"] and o is not j and (o["kind"] in CARD or (o.get("patient") and o["asked"] < j["asked"])) for o in busy)          # noqa: E731
-        return next((j for j in sorted(self.all, key=lambda j: j["asked"]) if j["state"] == "waiting" and (j["kind"] in CARD) == card and ready(j)), None)
+        drawing = {(o["reel"], o["item"]): o["asked"] for o in busy if o["kind"] == "draw"}
+        return next((j for j in sorted(self.all, key=lambda j: j["asked"]) if j["state"] == "waiting" and lane_of(j) == lane and ready(j) and not any((j["reel"], p) in drawing and (j["kind"] == "film" or drawing[j["reel"], p] < j["asked"]) for p in needs(j))), None)
 
-    def _work(self, card: bool) -> None:
+    def _work(self, lane: str) -> None:
         while True:
             with self.wake:
-                while (job := self._next(card)) is None:
+                while (job := self._next(lane)) is None:
                     self.wake.wait()
-                job.update(state="working", began=time.time(), tries=job["tries"] + 1, note="Starting", expect=expect(job["reel"], job["kind"], job["item"]))
+                job.update(state="working", began=time.time(), tries=job["tries"] + 1, note="Starting", expect=expect(job["reel"], label(job), job["item"]))
                 self._save()
             try:
                 job["result"] = self._do(job)
@@ -131,7 +157,7 @@ class Jobs:
                 self._save()
                 self.wake.notify_all()
                 if job["state"] == "done":
-                    known, key = times(), f"{job['kind']}:{size(job['reel'], job['kind'], job['item'])}"
+                    known, key = times(), f"{label(job)}:{size(job['reel'], label(job), job['item'])}"
                     known[key] = [*known.get(key, []), job["took"]][-9:]
                     TIMES.write_text(json.dumps(known), encoding="utf-8")
             try:          # whatever goes wrong here, the line must go on
@@ -145,7 +171,7 @@ class Jobs:
         how = {"say": lambda text: job.update(note=text), "stopped": lambda: job["state"] == "stopping"}
         kind = job["kind"]
         if kind in CARD:
-            return {"draw": make.draw, "film": make.film, "music": make.play}[kind](name, item, **how).name
+            return {"draw": make.draw, "film": make.film, "music": make.play}[kind](name, item, pay=job.get("pay", ""), job=job["id"], **how).name
         if kind == "firstcut":
             return edit.first_cut(name, how["say"])
         if kind in ("cut", "draft"):
@@ -165,7 +191,7 @@ def now(line: Jobs) -> dict | None:
     if job is None and not waiting:
         return None
     of = job or waiting[0]
-    out = {"reel": of["reel"], "working": bool(job), "paused": line.paused, "waiting": len(waiting), "later": sum(expect(j["reel"], j["kind"], j["item"]) for j in waiting)}
+    out = {"reel": of["reel"], "working": bool(job), "paused": line.paused, "waiting": len(waiting), "later": sum(expect(j["reel"], label(j), j["item"]) for j in waiting)}
     try:
         data = project.load(of["reel"])
         made = [bool(project.tries(of["reel"], where, k)) for group, where in (("pictures", "pictures"), ("music", "music"), ("shots", "takes")) for k in data[group] if project.ID.fullmatch(k)]
@@ -177,7 +203,7 @@ def now(line: Jobs) -> dict | None:
     except ReelError:
         out |= {"title": of["reel"], "made": 0, "total": 0, "item": of["item"], "name": of["item"], "still": ""}
     if job:
-        out |= {"kind": job["kind"], "gone": round(time.time() - job["began"], 1), "expect": job.get("expect", 60), "tries": job["tries"]}
+        out |= {"kind": job["kind"], "gone": round(time.time() - job["began"], 1), "expect": job.get("expect", 60), "tries": job["tries"], "with": (paid.model(paid.KINDS.get(job["kind"], ""), job.get("pay", "")) or {}).get("name", "") if job.get("pay") else ""}
     return out
 
 

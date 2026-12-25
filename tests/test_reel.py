@@ -1,4 +1,5 @@
 """Fast checks that need no graphics card and no models:  python -m unittest"""
+import functools
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import config, director, edit, effects, get, hear, jobs, letters, looks, make, models, motion, planner, project, recipes, server, share          # noqa: E402
+from reel import config, director, edit, effects, engine, get, hear, jobs, keys, letters, looks, make, models, motion, paid, planner, project, recipes, rent, server, share          # noqa: E402
 from reel.project import ReelError          # noqa: E402
 
 
@@ -524,13 +525,13 @@ class Tools(unittest.TestCase):
         line._save = lambda: None
         film, cut = line.add("r", "film", "a"), line.add("r", "firstcut", patient=True)
         line.add("other", "film", "b")
-        self.assertIsNone(line._next(False))
+        self.assertIsNone(line._next("rest"))
         film["state"] = "done"
-        self.assertIs(line._next(False), cut)
+        self.assertIs(line._next("rest"), cut)
         last = line.add("r", "cut", patient=True)
-        self.assertIs(line._next(False), cut)
+        self.assertIs(line._next("rest"), cut)
         cut["state"] = "done"
-        self.assertIs(line._next(False), last)
+        self.assertIs(line._next("rest"), last)
 
 
 class Doors(unittest.IsolatedAsyncioTestCase):
@@ -601,6 +602,298 @@ class Doors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post("/api/plan", json={}, headers={"X-Test-Near": "1"})).status, 403)
         self.assertEqual((await self.client.get("/api", headers={"X-Test-Near": "1", "Host": "evil.example"})).status, 403)
         self.assertEqual((await self.client.get("/api/looks", headers={"X-Test-Near": "1"})).status, 200)
+
+
+@functools.cache
+def _clip() -> bytes:
+    return take(project.create("raw"), "a", 5).read_bytes()
+
+
+class Money(unittest.TestCase):
+    """Paid models, tried on a pretend fal. The question is always: could this cost somebody money they did not agree to?"""
+
+    def setUp(self):
+        from tests.fake_fal import KEY, Fal
+        self.box = Path(tempfile.mkdtemp())
+        clip = _clip()
+        self.fal = Fal(video=clip, picture=cv2.imencode(".png", np.random.default_rng(2).integers(0, 255, (160, 90, 3), np.uint8))[1].tobytes(), sound=clip)
+        self.patches = [unittest.mock.patch.multiple(paid, SPENT=self.box / "spent.json", _known={}, **self.fal.places()), unittest.mock.patch.object(keys, "PLACE", self.box / "keys.json"),
+                        unittest.mock.patch.object(config, "CONFIG", self.box / "config.json"), unittest.mock.patch.dict("os.environ", {"FAL_KEY": ""})]
+        for p in self.patches:
+            p.start()
+        self.key = KEY
+        self.model = paid.MODELS["film"][0]["id"]
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.fal.close()
+
+    def film(self, title="paid", **shot):
+        name = project.create(f"{title} {time.time_ns()}")
+        project.change(name, lambda d: d["shots"].update(a={"words": "A man waves.", "seconds": 4, **shot}))
+        return name
+
+    def test_nothing_is_paid_without_a_key_or_a_choice(self):
+        self.assertEqual(paid.who("film", {"with": self.model}), "")
+        keys.put("fal", self.key)
+        self.assertEqual(paid.who("film", {}), "")
+        self.assertEqual(paid.who("film", {"with": self.model}), self.model)
+        self.assertEqual(paid.who("film", {"with": "somebody/dear/model"}), "")          # a film from a stranger cannot bring its own
+        config.save(paid={"with": {"film": self.model}})
+        self.assertEqual(paid.who("film", {}), self.model)
+        self.assertEqual(paid.who("film", {"with": "here"}), "")
+        self.assertEqual(paid.who("cut", {}), "")
+
+    def test_a_shot_a_picture_and_a_tune(self):
+        keys.put("fal", self.key)
+        name = self.film(picture="man", end_picture="man")
+        project.change(name, lambda d: (d["pictures"].update(man={"words": "A man."}, two={"words": "The same man.", "from": ["man"]}), d["music"].update(t={"words": "piano", "seconds": 20})))
+        still, tune = paid.MODELS["pictures"][1]["id"], paid.MODELS["music"][0]["id"]
+        for key in ("man", "two"):
+            path = make.draw(name, key, pay=still, job=key)
+            self.assertEqual(cv2.imread(str(path)).shape, (160, 90, 3))
+        path = make.film(name, "a", pay=self.model, job="1")
+        self.assertGreater(edit.seconds_of(path), 4)
+        self.assertGreater(len(hear.sound(path, 16000)), 1000)          # there is always a sound track
+        self.assertEqual(make.play(name, "t", pay=tune, job="t").suffix, ".flac")
+        first, second, shot, music = self.fal.sent
+        self.assertNotIn("image_urls", first)
+        self.assertEqual(len(second["image_urls"]), 1)
+        self.assertEqual((shot["id"], shot["duration"], shot["aspect_ratio"], shot["resolution"], shot["generate_audio"]), (self.model, 4, "9:16", "1080p", True))
+        self.assertTrue(shot["image_url"] and shot["end_image_url"])
+        self.assertEqual(paid.spent(), 2.0)
+        self.assertEqual({b["state"] for b in paid._book()}, {"done"})
+        self.assertEqual(list(project.folder(name).rglob("_*")), [])          # no half files stay behind
+        self.assertTrue(all(not k for p, k in self.fal.keys if p in ("/put",)))          # the key does not go to the file store
+
+    def test_the_limit_holds_also_when_several_ask_at_once(self):
+        keys.put("fal", self.key)
+        config.save(paid={"limit": 1.2})
+        name, wrong = self.film(), []
+
+        def one(n):
+            try:
+                make.film(name, "a", pay=self.model, job=str(n))
+            except ReelError as exc:
+                wrong.append(str(exc))
+        import threading
+        with unittest.mock.patch.object(make, "alike"), unittest.mock.patch.object(make, "not_blank"):
+            all_ = [threading.Thread(target=one, args=(n,)) for n in range(5)]
+            [t.start() for t in all_]
+            [t.join() for t in all_]
+        self.assertEqual((len(self.fal.sent), len(wrong), paid.spent()), (2, 3, 1.0))
+        self.assertIn("limit", wrong[0])
+
+    def test_a_restart_never_pays_twice(self):
+        keys.put("fal", self.key)
+        name = self.film()
+        self.fal.slow = 10**6
+        halt = []
+        with self.assertRaises(ZeroDivisionError):          # the studio dies while fal is at work
+            paid.make("j1", self.model, "film", lambda: paid.build(self.model, "x", seconds=4), self.box / "a_1.mp4", f"{name}/a", say=lambda t: 1 / 0 if t == "working" else halt.append(t), wait=0)
+        self.fal.slow = 1
+        make.film(name, "a", pay=self.model, job="j1")
+        self.assertEqual((len(self.fal.sent), paid.spent()), (1, .5))
+
+    def test_a_file_that_did_not_arrive_is_fetched_not_paid_again(self):
+        keys.put("fal", self.key)
+        name = self.film()
+        with unittest.mock.patch.object(paid, "_fetch", side_effect=ReelError("broke off")), self.assertRaises(ReelError):
+            make.film(name, "a", pay=self.model, job="j1")
+        make.film(name, "a", pay=self.model, job="j2")
+        self.assertEqual((len(self.fal.sent), paid.spent()), (1, .5))
+        make.film(name, "a", pay=self.model, job="j3")          # another try is a new one
+        self.assertEqual(len(self.fal.sent), 2)
+
+    def test_refused_stopped_and_unknown_prices(self):
+        keys.put("fal", self.key)
+        name = self.film()
+        self.fal.refuse = 403
+        with self.assertRaisesRegex(ReelError, "out of credit"):
+            make.film(name, "a", pay=self.model, job="1")
+        self.assertEqual(paid.spent(), 0)
+        self.fal.refuse, self.fal.slow = 0, 10**6
+        with self.assertRaisesRegex(ReelError, "still be charged"):
+            asked = iter([False, False, True])
+            make.film(name, "a", pay=self.model, job="2", stopped=lambda: next(asked))
+        self.assertEqual((self.fal.cancelled, paid.spent()), (1, .5))
+        self.fal.slow, self.fal.cost = 0, None
+        config.save(paid={"own": [{"part": "film", "id": "x/y/image-to-video", "text": "x/y/text-to-video", "name": "Y", "price": None}]})
+        with self.assertRaisesRegex(ReelError, "nothing was sent"):
+            make.film(name, "a", pay="x/y/image-to-video", job="3")
+        make.film(name, "a", pay=self.model, job="4")          # our own list knows this one: 4 seconds at 0.1229
+        self.assertAlmostEqual(paid.spent(), .5 + round(4 * .1229, 4), places=1)
+        self.assertEqual(len(self.fal.sent), 2)
+
+    def test_the_key_stays_hidden(self):
+        keys.put("fal", self.key)
+        self.assertNotIn(self.key, config.CONFIG.read_text() if config.CONFIG.exists() else "")
+        with self.assertRaises(ReelError):
+            paid._ask("https://evil.example/x")
+        with self.assertRaises(ReelError):
+            paid._ask(paid.QUEUE.replace("127.0.0.1", "127.0.0.1.evil.example"))
+        keys.put("fal", "")
+        self.assertIsNone(keys.get("fal"))
+
+    def test_any_model_and_what_it_offers(self):
+        self.assertEqual(paid._length({"enum": ["4s", "6s", "8s"], "type": "string"}, 5), "6s")
+        self.assertEqual(paid._length({"enum": ["4s", "6s", "8s"], "type": "string"}, 30), "8s")
+        self.assertEqual(paid._length({"enum": ["auto", "4", "5"], "type": "string"}, 4), "4")
+        self.assertEqual(paid._length({"type": "integer", "minimum": 3, "maximum": 15}, 2), 3)
+        self.assertEqual(paid._size({"enum": ["480P", "768P", "1080P"]}, "1080p"), "1080P")
+        self.assertEqual(paid._size({"enum": ["720p"]}, "4k"), "720p")
+        keys.put("fal", self.key)
+        server.paid_change({"add": {"part": "film", "id": "https://fal.ai/models/somebody/new-model/image-to-video", "name": "New"}})
+        self.assertEqual(paid.model("film", "somebody/new-model/image-to-video")["text"], "somebody/new-model/text-to-video")
+        server.paid_change({"with": {"film": "somebody/new-model/image-to-video"}, "limit": 3})
+        server.paid_change({"remove": "somebody/new-model/image-to-video"})
+        self.assertEqual((paid.mine()["with"]["film"], paid.mine()["limit"]), ("", 3))
+        for bad in ({"key": "short"}, {"key": "wrong-key-0123456789abcdef"}, {"with": {"film": "x/y/z"}}, {"add": {"part": "film", "id": "a/nothing"}}, {"add": {"part": "film", "id": "../x"}}):
+            with self.assertRaises(ReelError):
+                server.paid_change(bad)
+        self.assertEqual(keys.get("fal"), self.key)
+
+    def test_paid_work_runs_beside_the_card_and_waits_for_its_pictures(self):
+        name = self.film(picture="man")
+        project.change(name, lambda d: (d["pictures"].update(man={"words": "A man."}), d["shots"].update(b={"words": "x"})))
+        line = jobs.Jobs()
+        line._save = lambda: None
+        drawn, first, other, here = line.add(name, "draw", "man"), line.add(name, "film", "a", pay=self.model), line.add(name, "film", "b", pay=self.model), line.add(name, "film", "b")
+        self.assertIs(line._next("paid"), other)
+        self.assertIs(line._next("card"), drawn)
+        drawn["state"] = "done"
+        self.assertIs(line._next("paid"), first)
+        self.assertIs(line._next("card"), here)
+        line.paused = True
+        self.assertIsNone(line._next("paid"))
+
+
+class Yes(unittest.IsolatedAsyncioTestCase):
+    """Nobody's money is spent before they saw the price."""
+    setUp, tearDown, film = Money.setUp, Money.tearDown, Money.film
+
+    async def test_the_price_comes_first(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        keys.put("fal", self.key)
+        config.save(paid={"with": {"film": self.model}})
+        name, client, h = self.film("asks"), TestClient(TestServer(server.build())), {"X-Reel": "1"}
+        await client.start_server()
+        try:
+            with unittest.mock.patch.object(server.line, "add", return_value={"id": "x"}) as add:
+                at = f"/api/reels/{name}/work"
+                d = await (await client.post(at, json={"kind": "film", "items": ["a"]}, headers=h)).json()
+                self.assertEqual((d["jobs"], d["ask"]["cost"], d["ask"]["count"]), ([], .5, 1))
+                d = await (await client.post(at, json={"kind": "film", "items": ["a"], "pay": True}, headers={**h, "X-Reel-Who": "claude"})).json()          # Claude cannot say yes for the person
+                self.assertIn("ask", d)
+                self.assertIn(name, (await (await client.get("/api")).json())["asks"])
+                self.assertFalse(add.called)
+                with unittest.mock.patch.object(share, "ours", return_value=False), unittest.mock.patch.object(share, "allowed", return_value=True), unittest.mock.patch.object(config, "load", (lambda real: lambda: {**real(), "share": True})(config.load)):
+                    self.assertEqual((await client.post(at, json={"kind": "film", "items": ["a"], "pay": True}, headers=h)).status, 400)
+                    self.assertEqual((await client.get("/api/paid")).status, 403)
+                    self.assertEqual((await client.post("/api/rent", json={}, headers=h)).status, 403)
+                self.assertFalse(add.called)
+                await client.post(at, json={"kind": "film", "items": ["a"], "with": "here"}, headers=h)
+                self.assertEqual(add.call_args.kwargs["pay"], "")
+                await client.post(at, json={"kind": "film", "items": ["a"], "pay": True}, headers=h)
+                self.assertEqual(add.call_args.kwargs["pay"], self.model)
+                server.paid_change({"claude": True})
+                await client.post(at, json={"kind": "film", "items": ["a"]}, headers={**h, "X-Reel-Who": "claude"})
+                self.assertEqual(add.call_count, 3)
+            said = await (await client.get("/api/paid")).text() + await (await client.get("/api")).text() + await (await client.get("/api/settings")).text()
+            self.assertNotIn(self.key, said)
+        finally:
+            await client.close()
+            server.asks.clear()
+
+
+class Rented(unittest.TestCase):
+    """An engine on another computer."""
+
+    def setUp(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        self.want, self.seen, box = "", [], Path(tempfile.mkdtemp())
+        case = self
+
+        class There(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                case.seen.append(self.headers.get("Authorization", ""))
+                ok = case.want in ("", self.headers.get("Authorization", ""))
+                raw = json.dumps({"system": {}, "devices": [{"name": "cuda:0 NVIDIA GeForce RTX 4090 : native", "vram_total": 25757220864}]} if "stats" in self.path else {}).encode() if ok else b"no"
+                self.send_response(200 if ok else 401)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+        self.there = ThreadingHTTPServer(("127.0.0.1", 0), There)
+        threading.Thread(target=self.there.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.there.server_port}"
+        self.patches = [unittest.mock.patch.object(keys, "PLACE", box / "k.json"), unittest.mock.patch.object(config, "CONFIG", box / "c.json"), unittest.mock.patch.dict("os.environ")]
+        [p.start() for p in self.patches]
+        import os
+        os.environ.pop("REEL_ENGINE_URL", None)
+
+    def tearDown(self):
+        [p.stop() for p in self.patches]
+        self.there.shutdown()
+        self.there.server_close()
+
+    def test_both_kinds_of_password(self):
+        import base64
+        self.assertEqual(engine.connect(self.url, "")["card"], "NVIDIA GeForce RTX 4090")
+        for self.want in ("Basic " + base64.b64encode(b"reel:secret").decode(), "Bearer secret"):
+            with self.assertRaisesRegex(ReelError, "wants a password"):
+                engine.connect(self.url, "")
+            with self.assertRaisesRegex(ReelError, "not right"):
+                engine.connect(self.url, "wrong")
+            self.assertEqual(engine.connect(self.url, "secret")["gb"], 24)
+            self.assertTrue(engine.alive())
+            self.assertNotIn("secret", config.CONFIG.read_text())
+        self.seen.clear()
+        config.save(engine_url=self.url.replace("127.0.0.1", "localhost"))          # another address: the password does not go there
+        engine.alive()
+        self.assertEqual(self.seen, [""])
+
+    def test_no_password_over_an_open_line_and_no_engine_of_ours_for_a_far_one(self):
+        with self.assertRaisesRegex(ReelError, "https"):
+            engine.connect("http://pod.example.com", "secret")
+        config.save(engine_url="https://pod.example.com")
+        with unittest.mock.patch.object(engine, "alive", return_value=False), unittest.mock.patch.object(engine.subprocess, "Popen") as ours, self.assertRaisesRegex(ReelError, "other computer"):
+            engine.start()
+        self.assertFalse(ours.called)
+
+    def test_the_command_that_gets_a_machine_ready(self):
+        import hashlib
+        import shutil
+        import subprocess
+        bash = shutil.which("bash") if not sys.platform.startswith("win") else next((p for p in ("C:/Program Files/Git/bin/bash.exe",) if Path(p).exists()), None)
+        if bash is None:
+            self.skipTest("no bash here")
+        full = rent.script()
+        for part in ("film", "pictures", "music"):
+            for f in models.SETS[part][rent.BEST[part]]["files"]:
+                self.assertIn(models.FILES[f][3], full)
+        box = Path(tempfile.mkdtemp())
+        (box / "shop").mkdir()
+        (box / "ComfyUI").mkdir()
+        (box / "ComfyUI" / "main.py").write_text("")
+        (box / "ComfyUI" / "comfyui_version.py").write_text(f'__version__ = "{models.COMFY.lstrip("v")}"\n')
+        good, bad = b"a model" * 999, b"broken" * 999
+        (box / "shop" / "a.safetensors").write_bytes(good)
+        (box / "shop" / "b.safetensors").write_bytes(bad)
+        at = (box / "shop").as_uri()
+        run = lambda files: subprocess.run([bash, "-s"], input=rent.script(files=files).encode(), capture_output=True, timeout=60, env={**__import__("os").environ, "COMFY_HOME": (box / "ComfyUI").as_posix()})          # noqa: E731
+        whole = ("vae", at + "/a.safetensors", len(good), hashlib.sha256(good).hexdigest())
+        done = run([whole])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual((box / "ComfyUI/models/vae/a.safetensors").read_bytes(), good)
+        self.assertNotIn(b"Getting", run([whole]).stdout)          # again: nothing is fetched twice
+        done = run([whole, ("vae", at + "/b.safetensors", len(bad), "0" * 64)])
+        self.assertEqual(done.returncode, 1)
+        self.assertFalse((box / "ComfyUI/models/vae/b.safetensors").exists())
 
 
 if __name__ == "__main__":
