@@ -38,7 +38,7 @@ python install.py --recommend
 python install.py --auto
 ```
 
-Then `.\reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this folder. Most look for `AGENTS.md` by themselves; if yours does not, tell it to read that file first.
+Then double-click `reel.cmd` on Windows, or run `./reel.sh open`. Point your AI at this folder. Most look for `AGENTS.md` by themselves; if yours does not, tell it to read that file first.
 
 ## What it needs
 

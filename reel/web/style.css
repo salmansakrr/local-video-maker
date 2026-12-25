@@ -87,7 +87,7 @@ main { max-width: 1560px; margin: 0 auto; padding: 18px 24px 70px }
 .inks { display: flex; gap: 8px } .inks button { width: 40px; padding: 0; border: 2px solid #111 }
 
 /* watching */
-.watch { display: grid; grid-template-columns: minmax(230px, 340px) minmax(0, 1fr); gap: 30px; align-items: start } .watch video { width: 100%; border-radius: 4px; background: #000; display: block }
+.watch { display: grid; grid-template-columns: minmax(230px, auto) minmax(0, 1fr); gap: 30px; align-items: start } .watch .screen { max-width: 420px } .watch video { width: auto; max-width: 100%; max-height: max(320px, calc(100vh - 400px)); border-radius: 4px; background: #000; display: block }
 .found { display: grid; gap: 10px; padding: 0; margin: 12px 0 0; list-style: none } .found li { padding-left: 16px; border-left: 3px solid var(--edge) } .found .bad { border-color: var(--red) } .found .ok { border-color: var(--green) } .found .think { border-color: var(--pencil) }
 .sheets { display: grid; gap: 12px; margin-top: 22px } .sheets img { width: 100%; border-radius: 4px; display: block }
 .heard { columns: 2 230px; margin-top: 12px; font-size: 14px } .heard .line { display: block; width: 100%; min-height: 0; padding: 4px 6px; border: 0; background: none; text-align: left; font-weight: 500; break-inside: avoid } .heard .line:hover { background: var(--bench) } .heard .num { color: var(--soft); margin-right: 9px }

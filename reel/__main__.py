@@ -1,6 +1,6 @@
 """reel: the commands. Every one of them prints JSON, so a person can read it and Claude can use it.
 
-  reel open                          start the studio and open its page
+  reel open                          start the studio and open its page (so does a double click on reel.cmd)
   reel new "Title" [--shape tall|wide|square]
   reel list | show NAME | check NAME
   reel make NAME                     draw, play and film everything that is still missing
@@ -95,9 +95,10 @@ def main(argv: list[str]) -> int:
             flags[a.partition("=")[0]] = a.partition("=")[2]
         else:          # --shape wide  and  --at 2.5  take the next word
             flags[a] = rest.pop(0) if a in ("--shape", "--at", "--limit") and rest else True
-    if not words or "--help" in flags:
+    if "--help" in flags:
         print(__doc__)
         return 0
+    words = words or ["open"]          # a double click on reel.cmd opens the page
     cmd, *rest = words
     need = {"new": 1, "show": 1, "check": 1, "make": 1, "draw": 1, "film": 1, "music": 1, "take": 2, "firstcut": 1, "cut": 1, "watch": 1, "pick": 4, "add": 4, "still": 3, "stop": 1}
     if len(rest) < need.get(cmd, 0):
