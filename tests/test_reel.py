@@ -13,8 +13,12 @@ os.environ["REEL_PROJECTS"] = tempfile.mkdtemp()
 import cv2          # noqa: E402
 import numpy as np          # noqa: E402
 
-from reel import edit, effects, hear, jobs, make, project, recipes, watch          # noqa: E402
+from reel import edit, effects, hear, jobs, make, models, project, recipes, watch          # noqa: E402
 from reel.project import ReelError          # noqa: E402
+
+
+jobs.SAVED = Path(os.environ["REEL_PROJECTS"]) / "queue.json"          # never touch the line of a studio that is running
+jobs.TIMES = Path(os.environ["REEL_PROJECTS"]) / "times.json"
 
 
 def take(name: str, shot: str, seconds: float = 2, tone: bool = True) -> Path:
@@ -69,13 +73,45 @@ class Plan(unittest.TestCase):
 
 class Recipes(unittest.TestCase):
     def test_every_wire_goes_to_a_box_that_exists(self):
-        graphs = [recipes.picture("x", ["a.png", "b.png"], 1, "tall", "t"), recipes.film("x", "y", 4, "tall", 1, "m.gguf", "t", "a.png", "b.png"),
-                  recipes.film("x", "y", 4, "wide", 1, "m.gguf", "t"), recipes.music("x", 30, 90, "C major", 1, "t")]
+        film = {"model": "m.gguf", "reader": "r", "decoder": "d", "voice": "v", "doubler": "u"}
+        small = {"model": "k.safetensors", "reader": "r", "decoder": "d"}
+        graphs = [recipes.picture("x", ["a.png", "b.png"], 1, "tall", "t", {**small, "fast": "f"}), recipes.picture("x", ["a.png", "b.png"], 1, "tall", "t", small), recipes.picture("x", [], 1, "wide", "t", small),
+                  recipes.film("x", "y", 4, "tall", 1, film, "t", "a.png", "b.png"), recipes.film("x", "y", 4, "wide", 1, film, "t", frame="hd"), recipes.music("x", 30, 90, "C major", 1, "t", {"model": "a"})]
         for g in graphs:
             for box in g.values():
                 for value in box["inputs"].values():
                     if isinstance(value, list):
                         self.assertIn(value[0], g)
+
+
+class Advice(unittest.TestCase):
+    def ask(self, kind="nvidia", gb=16, ram=32, free=500):
+        return models.advise({"system": "Windows", "card": {"kind": kind, "name": "x", "gb": gb}, "ram_gb": ram, "free_gb": free, "models_dir": "D:/m"})
+
+    def test_what_each_computer_is_told(self):
+        for gb, ram, film, pictures, frame in ((4, 32, None, None, None), (6, 32, "small", "klein", "hd"), (8, 32, "int8", "klein", "hd"), (8, 16, None, "klein", None), (12, 32, "int8", "klein", "hd"),
+                                               (16, 32, "q8", "qwen-q4", "full"), (16, 24, "small", "klein", "full"), (24, 64, "int8", "qwen-int8", "full"), (48, 128, "int8", "qwen-int8", "full")):
+            with self.subTest(card=gb, ram=ram):
+                a = self.ask(gb=gb, ram=ram)
+                self.assertEqual((a["film"]["choice"], a["pictures"]["choice"], a["film"].get("frame")), (film, pictures, frame))
+                self.assertIn("Your computer", models.plain({"card": {"kind": "nvidia", "name": "x", "gb": gb}, "ram_gb": ram, "free_gb": 500, "models_dir": ""}, a))
+
+    def test_no_promises_to_macs_and_amd(self):
+        for kind in ("apple", "amd", "none"):
+            a = self.ask(kind=kind, gb=64, ram=64)
+            self.assertIsNone(a["film"])
+            self.assertTrue(a["notes"])
+
+    def test_a_full_drive_is_said(self):
+        self.assertTrue(any("free space" in n for n in self.ask(free=30)["notes"]))
+
+    def test_every_file_in_a_set_exists_and_the_guide_names_every_version(self):
+        guide = (HOME / "MODELS.md").read_text(encoding="utf-8")
+        for part, versions in models.SETS.items():
+            for version, s in versions.items():
+                self.assertTrue(all(f in models.FILES for f in s["files"]))
+                if part != "music":
+                    self.assertIn(f"`{version}`", guide)
 
 
 class Edit(unittest.TestCase):
@@ -136,6 +172,14 @@ class Jobs(unittest.TestCase):
         line.stop(first["id"], "")
         self.assertIsNone(jobs.now(line))
         self.assertEqual(first["state"], "stopped")
+
+    def test_a_pause_survives_a_restart(self):
+        line = jobs.Jobs()
+        line.pause(True)
+        after = jobs.Jobs()
+        after.begin()
+        self.assertTrue(after.paused)
+        after.pause(False)
 
 
 if __name__ == "__main__":

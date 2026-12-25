@@ -87,6 +87,7 @@ The plan is one file. [guide/plan.md](guide/plan.md) has every field. The smalle
 - Nothing is overwritten. Every try is a new numbered file, so trying again is always safe.
 - Stop only programs you started. List first, then stop by number, never by name.
 - Do not download large files without saying which, from where and how big, and getting a yes.
+- Which model for which computer: `python install.py --recommend`, and [MODELS.md](MODELS.md) for the reasons. Never pick from memory.
 - No graphics card? Writing, editing, captions, sounds and watching all still work. Bring in clips made elsewhere with `reel add`.
 
 ## Fresh eyes

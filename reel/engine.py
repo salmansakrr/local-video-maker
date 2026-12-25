@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
-from . import config, recipes
+from . import config, models
 from .project import ReelError
 
 log = logging.getLogger("reel.engine")
@@ -87,12 +87,30 @@ def has(node: str, field: str) -> set[str]:
         return set()
 
 
-def film_model() -> str:
-    have = has("UnetLoaderGGUF", "unet_name")
-    for name in recipes.FILM_MODELS:
-        if name in have:
-            return name
-    raise ReelError("The film model is not here yet. Run:  python install.py --models film")
+ROLES = {"film": {"model": ("film_int8", "film_q8", "film_q4", "film_small"), "reader": ("reader", "reader_small"), "decoder": ("decoder", "decoder_light"), "voice": ("voice",), "doubler": ("doubler",)},
+         "qwen": {"model": ("qwen_int8", "qwen_q4"), "fast": ("qwen_fast",), "reader": ("qwen_reader",), "decoder": ("qwen_decoder",)},
+         "klein": {"model": ("klein",), "reader": ("klein_reader",), "decoder": ("klein_decoder",)}, "music": {"model": ("ace",)}}
+
+
+def files(part: str) -> dict:
+    """The model files to use for film, pictures or music: the ones chosen in config.json, else the best that are here."""
+    here = {"unet": has("UNETLoader", "unet_name") | has("UnetLoaderGGUF", "unet_name"), "text_encoders": has("CLIPLoader", "clip_name"), "vae": has("VAELoader", "vae_name"),
+            "loras": has("LoraLoaderModelOnly", "lora_name"), "checkpoints": has("CheckpointLoaderSimple", "ckpt_name"), "latent_upscale_models": has("LatentUpscaleModelLoader", "model_name")}
+    chosen = config.load()["use"].get(part)
+    wanted = models.SETS[part][chosen]["files"] if chosen in models.SETS.get(part, {}) else []
+    gone: list[str] = []
+    for kind in (("klein", "qwen") if chosen == "klein" else ("qwen", "klein")) if part == "pictures" else (part,):
+        out, missing = {}, []
+        for role, options in ROLES[kind].items():
+            ready = [k for k in sorted(options, key=lambda k: k not in wanted) if models.filename(k) in here[models.FILES[k][0]]]
+            if ready:
+                out[role] = models.filename(ready[0])
+            else:
+                missing.append(models.filename(options[-1]))
+        if not missing:
+            return out
+        gone = gone or missing
+    raise ReelError(f"The {part} model is not complete on this computer (missing: {', '.join(gone)}). Run:  python install.py --models {part}")
 
 
 def upload(path: Path) -> str:

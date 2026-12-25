@@ -30,7 +30,8 @@ You need [Python 3.10 or newer](https://www.python.org/downloads/) and, for film
 ```
 git clone https://github.com/OWNER/REPO.git
 cd REPO
-python install.py --engine --models all
+python install.py --recommend
+python install.py --auto
 ```
 
 Then `.\reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this folder. Most look for `AGENTS.md` by themselves; if yours does not, tell it to read that file first.
@@ -40,9 +41,11 @@ Then `.\reel.cmd open` on Windows, or `./reel.sh open`. Point your AI at this fo
 | You want to | You need |
 |---|---|
 | Edit, caption, add sound, check videos | any recent computer, about 1 GB |
-| Draw pictures and film shots as well | an NVIDIA card and about 75 GB of disk |
+| Draw pictures and film shots as well | an NVIDIA card with 8 GB or more, 32 GB of RAM, and 50 to 90 GB of disk |
 
-We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot five to seven. Smaller cards, Mac and Linux are untested. If you try one, tell us what happened.
+**Not sure what to get?** `python install.py --recommend` looks at your computer and tells you which models suit it. The whole table is in [MODELS.md](MODELS.md).
+
+We built and tested it on Windows with 16 GB of card memory and 32 GB of RAM. There a picture took one to three minutes and a five-second full-HD shot five to seven. On smaller cards we go by what other people measured. Mac, AMD and Linux are untested. If you try one, tell us what happened.
 
 No such card? Install the small part, and bring in clips made anywhere with `reel add`.
 

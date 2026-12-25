@@ -1,12 +1,16 @@
 """Installs Reel Studio. Needs Python 3.10 or newer. Safe to run again: it carries on where it stopped.
 
-  python install.py                    the studio itself: page, edit, captions, sound, watching (no graphics card needed)
-  python install.py --engine           also the engine that draws and films (NVIDIA card, Git, about 10 GB)
-  python install.py --models all       the models: film 31 GB, pictures 23 GB, music 10 GB   (or: film, pictures, music; add --best for the finer film model)
-  python install.py --use-engine C:/path/ComfyUI     use a ComfyUI you already have (it needs the ComfyUI-GGUF add-on)
-  python install.py --to D:/reel-studio              copy the studio there first and install it there
-  python install.py --models-dir D:/reel-models      keep the big files on another drive
-  python install.py --check            what is here and what is missing
+  python install.py --recommend        looks at this computer and says which models suit it. Installs nothing
+  python install.py --auto             installs everything it recommends
+  python install.py                    only the studio: page, edit, captions, sound, watching (no graphics card needed)
+
+  --to D:/reel-studio                  copy the studio to this folder first and install it there
+  --models-dir D:/reel-models          keep the big files on another drive
+  --engine                             the engine that draws and films (NVIDIA card, Git, about 10 GB)
+  --use-engine C:/path/ComfyUI         use a ComfyUI you already have (it needs the ComfyUI-GGUF add-on)
+  --models film pictures music         only these, in the version that suits this computer   (or: all)
+  --choose film=q4 pictures=klein      a version you pick yourself   (film: int8, q8, q4, small   pictures: qwen-int8, qwen-q4, klein)
+  --check                              what is here and what is missing
 """
 from __future__ import annotations
 
@@ -21,23 +25,10 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HF = "https://huggingface.co"
-LTX = f"{HF}/unsloth/LTX-2.5-GGUF/resolve/main"
-QWEN = f"{HF}/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files"
-# folder, address, size in bytes. The size is checked, so a broken download is never used.
-MODELS = {
-    "film": [("vae", f"{LTX}/vae/ltx-2.5-audio-vae-bf16.safetensors", 364866540),
-             ("latent_upscale_models", f"{LTX}/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors", 995778752),
-             ("vae", f"{LTX}/vae/ltx-2.5-video-vae-conv-bf16.safetensors", 1452269922),
-             ("text_encoders", f"{HF}/comfyicu/LTX-2.5/resolve/main/text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", 15372971786),
-             ("unet", f"{LTX}/distilled/ltx-2.5-22b-distilled-Q4_K_M.gguf", 13584703872)],
-    "pictures": [("vae", f"{QWEN}/vae/qwen_image_vae.safetensors", 253806246),
-                 ("loras", f"{HF}/lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors", 849608296),
-                 ("text_encoders", f"{QWEN}/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", 9384670680),
-                 ("unet", f"{HF}/unsloth/Qwen-Image-Edit-2511-GGUF/resolve/main/qwen-image-edit-2511-Q4_K_M.gguf", 12842830432)],
-    "music": [("checkpoints", f"{HF}/Comfy-Org/ace_step_1.5_ComfyUI_files/resolve/main/checkpoints/ace_step_1.5_turbo_aio.safetensors", 10025478736)],
-}
-BEST_FILM = ("unet", f"{LTX}/distilled/ltx-2.5-22b-distilled-Q8_0.gguf", 22779666816)
+sys.path.insert(0, str(HERE))
+
+from reel import computer, config, models          # noqa: E402  (they need nothing installed)
+
 TORCH = "https://download.pytorch.org/whl/cu130"
 COMFY = "v0.47.0"          # the version these recipes were tested with
 SKIP = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "projects", "engine", "models", "venv", "watched", "config.json", "queue.json", "times.json", "*.log")
@@ -59,8 +50,6 @@ def venv(folder: Path) -> Path:
 
 
 def settings(**changes) -> dict:
-    sys.path.insert(0, str(HERE))
-    from reel import config
     return config.save(**changes) if changes else config.load()
 
 
@@ -142,21 +131,42 @@ def fetch(folder: str, url: str, size: int) -> None:
     print(f"  {final.name} is here")
 
 
+def advice() -> tuple[dict, dict]:
+    here = computer.look(Path(settings()["models_dir"]))
+    return here, models.advise(here)
+
+
+def wanted(parts: list[str], choose: dict) -> dict:
+    """part -> version, from the advice for this computer unless the person picked one."""
+    _, a = advice()
+    out = {}
+    for part in parts:
+        best = (a[part] or {}).get("choice")
+        if choose.get(part) or best:
+            out[part] = choose.get(part) or best
+        else:
+            print(f"Left out {part}: " + ((a[part] or {}).get("why") or "it needs an NVIDIA card.") + f" To get it anyway use --choose {part}=...")
+    return out
+
+
+def present(key: str) -> bool:
+    folder, _, size = models.FILES[key]
+    path = Path(settings()["models_dir"]) / folder / models.filename(key)
+    return path.exists() and path.stat().st_size == size
+
+
 def check() -> int:
     c = settings()
-    root = Path(c["models_dir"])
-    out = {"studio": python_in(HERE / "venv").exists(), "engine": (Path(c["engine_dir"]) / "main.py").is_file(), "models_dir": str(root), "missing": {}}
-    for name, files in MODELS.items():
-        gone = [u.rsplit("/", 1)[1] for f, u, s in files if not ((root / f / u.rsplit("/", 1)[1]).exists() and (root / f / u.rsplit("/", 1)[1]).stat().st_size == s)]
-        if name == "film" and (root / "unet" / BEST_FILM[1].rsplit("/", 1)[1]).exists():
-            gone = [g for g in gone if "Q4_K_M" not in g]
-        if gone:
-            out["missing"][name] = gone
+    here, a = advice()
+    out = {"computer": here, "studio": python_in(HERE / "venv").exists(), "engine": (Path(c["engine_dir"]) / "main.py").is_file(), "models_dir": c["models_dir"], "models": {}}
+    for part, versions in models.SETS.items():
+        out["models"][part] = {"recommended": (a[part] or {}).get("choice"), "ready": [v for v, s in versions.items() if all(present(f) for f in s["files"])]}
+        if not out["models"][part]["ready"] and out["models"][part]["recommended"]:
+            out["models"][part]["missing"] = [models.filename(f) for f in versions[out["models"][part]["recommended"]]["files"] if not present(f)]
     try:
         with urllib.request.urlopen(c["engine_url"] + "/system_stats", timeout=5) as reply:
-            card = json.loads(reply.read())["devices"][0]
-            out["engine_running"] = {"card": card["name"], "memory_gb": round(card["vram_total"] / 1e9)}
-    except (OSError, ValueError, KeyError, IndexError):
+            out["engine_running"] = json.loads(reply.read())["system"].get("comfyui_version", True)
+    except (OSError, ValueError, KeyError):
         out["engine_running"] = False
     print(json.dumps(out, indent=1))
     return 0
@@ -169,14 +179,20 @@ def remember() -> None:
 
 def main() -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument("--recommend", action="store_true")
+    ask.add_argument("--auto", action="store_true")
     ask.add_argument("--engine", action="store_true")
     ask.add_argument("--use-engine", type=Path)
-    ask.add_argument("--models", nargs="+", choices=[*MODELS, "all"])
-    ask.add_argument("--best", action="store_true")
+    ask.add_argument("--models", nargs="+", choices=[*models.SETS, "all"], default=[])
+    ask.add_argument("--choose", nargs="+", default=[], metavar="PART=VERSION")
     ask.add_argument("--models-dir", type=Path)
     ask.add_argument("--to", type=Path)
     ask.add_argument("--check", action="store_true")
     a = ask.parse_args()
+    choose = dict(c.partition("=")[::2] for c in a.choose)
+    for part, version in choose.items():
+        if version not in models.SETS.get(part, {}):
+            ask.error(f"--choose {part}={version}: choose from " + ", ".join(f"{p}={v}" for p, vs in models.SETS.items() for v in vs))
     if sys.version_info < (3, 10):
         print("Reel Studio needs Python 3.10 or newer.")
         return 1
@@ -190,12 +206,17 @@ def main() -> int:
             elif not word.startswith("--to="):
                 rest.append(word)
         return subprocess.run([sys.executable, str(target / "install.py"), *rest], cwd=target).returncode
+    if a.models_dir:
+        settings(models_dir=str(a.models_dir.expanduser().resolve()))
     if a.check:
         return check()
+    if a.recommend:
+        print(models.plain(*advice()))
+        return 0
+    parts = list(models.SETS) if a.auto or "all" in a.models else list(dict.fromkeys([*a.models, *choose]))
     try:
+        get = wanted(parts, choose)
         studio()
-        if a.models_dir:
-            settings(models_dir=str(a.models_dir.expanduser().resolve()))
         if a.use_engine:
             folder = a.use_engine.expanduser().resolve()
             if not (folder / "main.py").is_file():
@@ -206,12 +227,16 @@ def main() -> int:
             else:
                 link_models()
         ears()
-        if a.engine:
+        if a.engine or (a.auto and get and not a.use_engine and not (Path(settings()["engine_dir"]) / "main.py").is_file()):
             engine()
-        for name in (list(MODELS) if a.models and "all" in a.models else a.models or []):
-            print(f"Getting the {name} models")
-            for item in ([m for m in MODELS[name] if m[0] != "unet"] + [BEST_FILM] if name == "film" and a.best else MODELS[name]):
-                fetch(*item)
+        if get:
+            film = (advice()[1]["film"] or {}) if "film" in get else {}
+            settings(use={**settings()["use"], **get}, **({"film_frame": film["frame"]} if film.get("frame") else {}))
+        for part, version in get.items():
+            print(f"Getting {models.SETS[part][version]['name']} ({models.size_gb(part, version):.0f} GB)")
+            for key in models.SETS[part][version]["files"]:
+                folder, address, size = models.FILES[key]
+                fetch(folder, models.HF + address, size)
     except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
         print(f"\nStopped: {exc}\nRun the same command again to carry on.")
         return 1

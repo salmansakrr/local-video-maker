@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import __version__, config, engine, jobs, make, project
+from . import __version__, computer, config, engine, jobs, make, models, project
 from .effects import SOUNDS, VOICES
 from .project import ReelError
 
@@ -73,6 +73,19 @@ async def health(request):
     import asyncio
     up = await asyncio.to_thread(engine.alive)
     return web.json_response({"engine": up, "installed": engine.installed(), "address": config.load()["engine_url"]})
+
+
+async def this_computer(request):
+    """What this computer is, what suits it, and what is already here."""
+    import asyncio
+    here = await asyncio.to_thread(computer.look, Path(config.load()["models_dir"]))
+    ready = {}
+    for part in models.SETS:
+        try:
+            ready[part] = await asyncio.to_thread(engine.files, part)
+        except ReelError:
+            ready[part] = None
+    return web.json_response({"computer": here, "advice": models.advise(here), "ready": ready, "engine": await asyncio.to_thread(engine.alive), "installed": engine.installed(), "home": str(config.HOME)})
 
 
 async def new(request):
@@ -147,7 +160,7 @@ async def file(request):
 
 def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
-    app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
+    app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
                     web.get("/files/{name}/{path:.+}", file), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app

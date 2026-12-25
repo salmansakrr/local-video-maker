@@ -178,8 +178,23 @@ function watch() {
 }
 
 $('nowgo').onclick = () => { const n = S.now; if (!n) return; tab = { draw: 'pictures', film: 'shots', watchtake: 'shots', watch: 'watch' }[n.kind] || 'edit'; if (R?.name === n.reel) draw(); else { wanted = tab; location.hash = n.reel; } };
+/* ---- this computer: what suits it, what is here ---- */
+const PROOF = { tested: 'We use this ourselves', reported: 'Others report it works', untested: 'Nobody has shown it yet' };
+const machine = guard(async () => {
+  main.dataset.view = 'machine'; main.replaceChildren(el('h1', {}, 'This computer'), el('p', { class: 'say' }, 'Looking at it'));
+  const d = await api('/computer'), c = d.computer, a = d.advice; if (main.dataset.view !== 'machine') return;
+  const row = (part, title) => { const x = a[part], here = d.ready[part], files = here && Object.values(here)[0];
+    return el('div', { class: 'part' }, el('h2', {}, title), el('div', {}, el('b', {}, x?.choice ? x.name : here ? files : 'Not on this computer'), el('p', { class: 'soft' }, x?.why || 'It needs an NVIDIA card.'), here && el('p', { class: 'soft' }, `In use now: ${files}`)),
+      el('div', { class: 'soft num' }, x?.choice ? [`${x.gb} GB`, el('br'), PROOF[x.proof]] : ''), el('span', { class: here ? 'tape' : 'soft' }, here ? 'Ready' : x?.choice ? 'Not installed' : '')); };
+  const need = Object.keys(d.ready).some(k => !d.ready[k] && a[k]?.choice);
+  main.replaceChildren(el('h1', {}, c.card.name || 'No graphics card for filming'), el('p', { class: 'say' }, [c.card.kind === 'nvidia' && `${c.card.gb} GB on the card`, `${c.ram_gb} GB of memory`, `${c.free_gb} GB free for models`].filter(Boolean).join(', ')),
+    el('div', { class: 'parts' }, row('film', 'Filming'), row('pictures', 'Pictures'), row('music', 'Music'), el('div', { class: 'part' }, el('h2', {}, 'Editing'), el('div', {}, el('b', {}, 'Edit, captions, sounds, watching'), el('p', { class: 'soft' }, 'Works on any computer.')), el('div'), el('span', { class: 'tape' }, 'Ready'))),
+    ...a.notes.map(n => el('p', { class: 'say' }, n)),
+    need ? el('div', { class: 'panel', style: { marginTop: '24px', maxWidth: '760px' } }, el('h2', {}, 'Get what is missing'), el('p', { class: 'soft' }, 'Ask Claude to set up Reel Studio, or run this in the studio folder. It carries on where it stopped.'), el('p', {}, el('span', { class: 'code' }, 'python install.py --auto'))) : '');
+});
+$('computer').onclick = () => location.hash = '/computer';
 document.getElementById('home').onclick = () => location.hash = '';
 document.getElementById('pause').onclick = guard(async () => { await api('/pause', { on: !S.paused }); poll(); });
-const route = () => { const name = decodeURIComponent(location.hash.slice(1)); player?.stop(); player = null; if (/^[a-z0-9][a-z0-9-]*$/.test(name)) open(name); else { R = null; main.dataset.view = ''; for (const k in covers) delete covers[k]; shelf(); } };
+const route = () => { const name = decodeURIComponent(location.hash.slice(1)); player?.stop(); player = null; if (name === '/computer') { R = null; machine(); } else if (/^[a-z0-9][a-z0-9-]*$/.test(name)) open(name); else { R = null; main.dataset.view = ''; for (const k in covers) delete covers[k]; shelf(); } };
 addEventListener('hashchange', route); addEventListener('beforeunload', () => waiting && save(true));
 poll().then(route); engine();

@@ -5,7 +5,7 @@ import random
 from pathlib import Path
 from typing import Callable
 
-from . import engine, recipes
+from . import config, engine, recipes
 from .project import ReelError, chosen, folder, load, next_file, tries
 
 REAL = ("Photograph from a real film, live action, cinema camera, real people, natural skin with pores, real fabric, real light and shadow, sharp focus. "
@@ -47,7 +47,7 @@ def draw(name: str, key: str, **how) -> Path:
         refs.append(path)
     engine.start()
     style = data.get("picture_style") or REAL
-    graph = recipes.picture(f"{p['words'].strip()} {style}", [engine.upload(r) for r in refs], _seed(p, name, "pictures", key), data["shape"], f"{name}_{key}")
+    graph = recipes.picture(f"{p['words'].strip()} {style}", [engine.upload(r) for r in refs], _seed(p, name, "pictures", key), data["shape"], f"{name}_{key}", engine.files("pictures"))
     target = next_file(name, "pictures", key, ".png")
     engine.run(graph, target, **how)
     return not_blank(target)
@@ -75,10 +75,9 @@ def film(name: str, key: str, **how) -> Path:
                 raise ReelError(f"Draw picture {s[field]} first: shot {key} needs it.")
             held[role] = path
     engine.start()
-    model = engine.film_model()
     words = " ".join(x.strip() for x in (data.get("look", ""), s["words"]) if x.strip())
     avoid = ", ".join(x for x in (s.get("avoid", ""), data.get("avoid", ""), recipes.ALWAYS_AVOID) if x)
-    graph = recipes.film(words, avoid, int(s.get("seconds", 4)), data["shape"], _seed(s, name, "takes", key), model, f"{name}_{key}",
+    graph = recipes.film(words, avoid, int(s.get("seconds", 4)), data["shape"], _seed(s, name, "takes", key), engine.files("film"), f"{name}_{key}", frame=config.load()["film_frame"],
                          **{role: engine.upload(path) for role, path in held.items()})
     target = next_file(name, "takes", key, ".mp4")
     engine.run(graph, target, **how)
@@ -91,7 +90,7 @@ def play(name: str, key: str, **how) -> Path:
         raise ReelError(f"There is no music called {key} in reel.json.")
     m = data["music"][key]
     engine.start()
-    graph = recipes.music(m["words"], float(m.get("seconds", 30)), int(m.get("bpm", 90)), m.get("key", "C major"), _seed(m, name, "music", key), f"{name}_{key}")
+    graph = recipes.music(m["words"], float(m.get("seconds", 30)), int(m.get("bpm", 90)), m.get("key", "C major"), _seed(m, name, "music", key), f"{name}_{key}", engine.files("music"))
     target = next_file(name, "music", key, ".flac")
     engine.run(graph, target, **how)
     return target

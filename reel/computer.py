@@ -1,0 +1,62 @@
+"""What this computer has: graphics card, memory, free space. Uses nothing outside Python, so the installer can ask before anything is installed."""
+from __future__ import annotations
+
+import ctypes
+import platform
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+
+def _run(*args: str) -> str:
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def ram_gb() -> int:
+    if platform.system() == "Windows":
+        class Status(ctypes.Structure):
+            _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("total", "free", "a", "b", "c", "d", "e")]
+        s = Status(size=ctypes.sizeof(Status))
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+        return round(s.total / 2**30)
+    if platform.system() == "Darwin":
+        return round(int(_run("sysctl", "-n", "hw.memsize") or 0) / 2**30)
+    try:
+        return round(int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 2**20)
+    except (OSError, AttributeError):
+        return 0
+
+
+def card() -> dict:
+    """The biggest card. kind: nvidia, amd, apple or none. Two cards do not add up, so only one counts."""
+    found = []
+    for line in _run("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits").splitlines():
+        name, _, size = line.rpartition(",")
+        if size.strip().isdigit():
+            found.append((round(int(size) / 1024), name.strip()))
+    if found:
+        size, name = max(found)
+        return {"kind": "nvidia", "name": name, "gb": size}
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        return {"kind": "apple", "name": _run("sysctl", "-n", "machdep.cpu.brand_string").strip() or "Apple chip", "gb": ram_gb()}
+    if platform.system() == "Linux":
+        sizes = [int(p.read_text()) for p in Path("/sys/class/drm").glob("card*/device/mem_info_vram_total")]
+        if sizes:
+            return {"kind": "amd", "name": "AMD card", "gb": round(max(sizes) / 2**30)}
+    if platform.system() == "Windows":
+        names = _run("powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name").splitlines()
+        amd = next((n.strip() for n in names if re.search(r"radeon\s+(rx|pro|ai)", n, re.I)), "")
+        if amd:
+            return {"kind": "amd", "name": amd, "gb": 0}          # Windows does not report the size of these honestly
+    return {"kind": "none", "name": "", "gb": 0}
+
+
+def look(models: Path) -> dict:
+    here = models
+    while not here.exists() and here != here.parent:
+        here = here.parent
+    return {"system": {"Darwin": "Mac"}.get(platform.system(), platform.system()), "card": card(), "ram_gb": ram_gb(), "free_gb": round(shutil.disk_usage(here).free / 1e9), "models_dir": str(models)}

@@ -54,15 +54,17 @@ class Jobs:
 
     def begin(self) -> None:
         try:
-            for j in json.loads(SAVED.read_text(encoding="utf-8")):          # the computer was restarted: carry on where it stopped
+            saved = json.loads(SAVED.read_text(encoding="utf-8"))          # the computer was restarted: carry on where it stopped, and stay paused if it was
+            self.paused = bool(saved["paused"])
+            for j in saved["jobs"]:
                 self.all.append({**j, "state": "waiting", "note": ""})
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, KeyError):
             pass
         for card in (True, False):
             threading.Thread(target=self._work, args=(card,), daemon=True).start()
 
     def _save(self) -> None:
-        SAVED.write_text(json.dumps([{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked")} for j in self.all if j["state"] in ("waiting", "working")]), encoding="utf-8")
+        SAVED.write_text(json.dumps({"paused": self.paused, "jobs": [{k: j[k] for k in ("id", "reel", "kind", "item", "tries", "asked")} for j in self.all if j["state"] in ("waiting", "working")]}), encoding="utf-8")
 
     def add(self, reel: str, kind: str, item: str = "") -> dict:
         if kind not in KINDS:
@@ -89,6 +91,7 @@ class Jobs:
         """Finishes the job in hand, then leaves the graphics card alone until Continue."""
         with self.wake:
             self.paused = on
+            self._save()
             self.wake.notify_all()
 
     def _next(self, card: bool) -> dict | None:
