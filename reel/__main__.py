@@ -160,7 +160,7 @@ def main(argv: list[str]) -> int:
     if cmd == "jobs":
         return show([brief(j) for j in ask("/api")["jobs"]])
     if cmd == "plan":
-        return show(plan(rest))
+        return show(posting_plan(rest))
     if cmd == "paid":
         return show(ask("/api/paid"))
     if cmd == "rent":
@@ -190,7 +190,7 @@ def main(argv: list[str]) -> int:
     return done(wait({j["id"] for j in asked}))
 
 
-def plan(words: list[str]) -> dict:
+def posting_plan(words: list[str]) -> dict:
     """The posting plan. Putting something online is not among the commands: that is the person's button."""
     now = ask("/api/plan")
     if words[:1] == ["put"] and len(words) > 1:

@@ -984,6 +984,29 @@ class Posting(unittest.TestCase):
         planner.set_post({"id": self.id, "remove": True})
         self.assertEqual((list(planner.FILMS.iterdir()), len(list((config.HOME / "removed").iterdir()))), ([], 1))
 
+    def test_the_command_prepares_and_never_posts(self):
+        import contextlib
+        import io
+
+        from reel import __main__ as command
+
+        def ask(path, data=None, method=None):
+            self.assertEqual(path, "/api/plan")          # nothing else is asked, so nothing can go online
+            return server.plan_view(planner.load() if data is None else planner.set_post(data["post"]))
+
+        def run(*words):
+            with contextlib.redirect_stdout(io.StringIO()) as out, unittest.mock.patch.multiple(command, ask=ask, up=lambda: None):
+                command.main(["plan", *words])
+            return json.loads(out.getvalue())
+        self.assertEqual(run()["posts"][0]["out"]["tiktok"]["text"], "Words for tiktok é")
+        wish = Path(tempfile.mkdtemp()) / "w.json"
+        wish.write_text(json.dumps({"reel": self.name, "channel": "Mine", "date": "next", "out": {"tiktok": {"text": "One"}, "facebook": {"use": False}}}), encoding="utf-8")
+        made = run("put", str(wish))
+        self.assertEqual((made["post"]["stage"], made["post"]["out"]["tiktok"], "facebook" in made["post"]["out"]), ("ready", {"text": "One"}, False))
+        self.assertTrue(made["post"]["date"].endswith("T18:00"))
+        wish.write_text(json.dumps({"id": made["id"], "out": {"youtube": {"title": "New"}}}), encoding="utf-8")
+        self.assertEqual({k: v for k, v in run("put", str(wish))["post"]["out"].items() if k in ("youtube", "tiktok")}, {"youtube": {"title": "New"}, "tiktok": {"text": "One"}})
+
     def test_the_phone_calendar(self):
         planner.set_post({"id": self.id, "title": "Hello, world; a \\ and ü" * 5})
         text = planner.as_calendar()
