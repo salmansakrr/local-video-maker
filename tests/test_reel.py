@@ -298,7 +298,7 @@ class Advice(unittest.TestCase):
 
     def test_what_each_computer_is_told(self):
         for gb, ram, film, pictures, frame in ((4, 32, None, None, None), (6, 32, "small", "klein", "hd"), (8, 32, "int8", "klein", "hd"), (8, 16, None, "klein", None), (12, 32, "int8", "klein", "hd"),
-                                               (16, 32, "q8", "qwen-q4", "full"), (16, 24, "small", "klein", "full"), (24, 64, "int8", "qwen-int8", "full"), (48, 128, "int8", "qwen-int8", "full")):
+                                               (16, 32, "int8", "qwen-q4", "full"), (16, 24, "small", "klein", "full"), (24, 64, "int8", "qwen-int8", "full"), (48, 128, "int8", "qwen-int8", "full")):
             with self.subTest(card=gb, ram=ram):
                 a = self.ask(gb=gb, ram=ram)
                 self.assertEqual((a["film"]["choice"], a["pictures"]["choice"], a["film"].get("frame")), (film, pictures, frame))

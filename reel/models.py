@@ -98,7 +98,7 @@ def _film(gb: int, ram: int):
         return ("int8", "full", "reported"), "Plenty of room. Full HD."
     if gb >= 16:
         if ram >= 31:
-            return ("q8", "full", "tested"), "This is our own setup: full HD, five to seven minutes for a five-second shot on a laptop card."
+            return ("int8", "full", "tested"), "This is our own setup: full HD, four to eight minutes for a five-second shot on a laptop card."
         return ("small", "full", "untested"), "The card is fine, the memory (RAM) is tight, so the smaller files."
     if gb >= 8:
         if ram >= 31:

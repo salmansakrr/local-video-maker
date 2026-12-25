@@ -24,13 +24,13 @@ Look up your card's memory **and** your computer's memory (RAM). RAM is what mos
 | NVIDIA 6 GB | 32 GB | LTX-2.5 small, 1280 x 704 | FLUX.2 klein | ACE-Step | nobody has shown it |
 | NVIDIA 8 GB | 32 GB | LTX-2.5 INT8, 1280 x 704 | FLUX.2 klein | ACE-Step | filming reported, rest by size |
 | NVIDIA 12 GB | 32 GB, better 48 | LTX-2.5 INT8, 1280 x 704 | FLUX.2 klein | ACE-Step | reported |
-| **NVIDIA 16 GB** | **32 GB** | **LTX-2.5 Q8, full HD** | **Qwen-Image-Edit Q4** | **ACE-Step** | **our own computer** |
+| **NVIDIA 16 GB** | **32 GB** | **LTX-2.5 INT8, full HD** | **Qwen-Image-Edit Q4** | **ACE-Step** | **our own computer** |
 | NVIDIA 24 GB | 64 GB | LTX-2.5 INT8, full HD | Qwen-Image-Edit INT8 | ACE-Step | reported |
 | NVIDIA 32 GB and more | 64 GB | LTX-2.5 INT8, full HD | Qwen-Image-Edit INT8 | ACE-Step | reported |
 | Any card | under 24 GB | not recommended | klein from 16 GB of RAM | ACE-Step | |
 | Mac, AMD | | not set up by our installer yet | | | see below |
 
-Downloads: filming 41 GB (small version 26), pictures 23 GB (INT8 31, klein 12), music 10 GB, the engine about 10 GB.
+Downloads: filming 40 GB (small version 26), pictures 23 GB (INT8 31, klein 12), music 10 GB, the engine about 10 GB.
 
 ## How fast?
 
@@ -72,7 +72,7 @@ In the order we would try it:
 python install.py --choose film=q4 pictures=klein
 ```
 
-Film: `int8`, `q8`, `q4`, `small`. Pictures: `qwen-int8`, `qwen-q4`, `klein`. The choice is written in `config.json` under `use`, and `film_frame` there is `full` or `hd`. INT8 files let the engine use your RAM more cleverly than the GGUF files (`q8`, `q4`), so try `int8` first on a card with 12 GB or less.
+Film: `int8`, `q8`, `q4`, `small`. Pictures: `qwen-int8`, `qwen-q4`, `klein`. The choice is written in `config.json` under `use`, and `film_frame` there is `full` or `hd`. INT8 files let the engine use your RAM more cleverly than the GGUF files (`q8`, `q4`), so try `int8` first. On our own laptop (16 GB card, 32 GB of RAM) we filmed the same two shots twice with both: INT8 took 233, 453, 338 and 413 seconds, Q8 437, 548, 588 and 352, and we saw no difference in the picture.
 
 ## No strong card, or no patience
 
