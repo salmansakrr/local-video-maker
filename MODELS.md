@@ -72,7 +72,7 @@ In the order we would try it:
 python install.py --choose film=q4 pictures=klein
 ```
 
-Film: `int8`, `q8`, `q4`, `small`. Pictures: `qwen-int8`, `qwen-q4`, `klein`. The choice is written in `config.json` under `use`, and `film_frame` there is `full` or `hd`. INT8 files let the engine use your RAM more cleverly than the GGUF files (`q8`, `q4`), so try `int8` first. On our own laptop (16 GB card, 32 GB of RAM) we filmed the same two shots twice with both: INT8 took 233, 453, 338 and 413 seconds, Q8 437, 548, 588 and 352, and we saw no difference in the picture.
+Film: `int8`, `q8`, `q4`, `small`. Pictures: `qwen-int8`, `qwen-q4`, `klein`. The choice is written in `config.json` under `use`, and `film_frame` there is `full` or `hd`. INT8 files let the engine use your RAM more cleverly than the GGUF files (`q8`, `q4`), so try `int8` first. On our own laptop (16 GB card, 32 GB of RAM) we filmed the same two shots twice with both: INT8 took 236, 453, 338 and 413 seconds, Q8 437, 548, 588 and 352, and we saw no difference in the picture.
 
 ## No strong card, or no patience
 
