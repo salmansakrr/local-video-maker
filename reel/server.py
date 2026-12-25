@@ -178,7 +178,7 @@ async def close(request):
 async def remove(request):
     import asyncio
     name = request.match_info["name"]
-    if any(j["reel"] == name and j["state"] in ("waiting", "working", "stopping") for j in request.app["line"].all) or director.public(name)["state"] == "thinking":
+    if any(j["reel"] == name and j["state"] in ("waiting", "working", "stopping") for j in line.all) or director.public(name)["state"] == "thinking":
         raise ReelError("Work on this film is still going on. Stop it first.")
     where = await asyncio.to_thread(project.remove, name)
     director.forget(name)
