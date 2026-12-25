@@ -243,6 +243,34 @@ async def listen(request):
     return web.json_response({"captions": await asyncio.to_thread(edit.captions_of, request.match_info["name"], str(body.get("shot", "")), body.get("take"), float(body.get("in", 0)), float(body.get("out", 0)))})
 
 
+async def keep(request):
+    """Keeps one moment of a shot as a picture: to hold it, to put it on top, or to draw from it."""
+    import asyncio
+    name, body = request.match_info["name"], await request.json()
+    shot, data = str(body.get("shot", "")), project.load(name)
+    if shot not in data["shots"]:
+        raise ReelError("That shot does not exist.")
+    key = next(k for n in range(1, 999) if (k := f"moment_{n}") not in data["pictures"])
+    await asyncio.to_thread(make.still, name, shot, float(body.get("at", 0)), key)
+    title = f"{data['shots'][shot].get('title') or shot} at {float(body.get('at', 0)):.1f} s"
+    project.change(name, lambda d: d["pictures"].setdefault(key, {"title": title[:40], "own": True, "words": f"A still from shot {shot}."}))
+    return web.json_response({"id": key})
+
+
+async def show(request):
+    """Opens the folder of a film in the file window of this computer."""
+    import os
+    import subprocess
+    import sys
+    where = project.folder(request.match_info["name"])
+    project.load(request.match_info["name"])
+    if sys.platform == "win32":
+        os.startfile(where)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(where)])
+    return web.json_response({"folder": str(where)})
+
+
 async def first(request):
     """Puts one waiting job in front of the others."""
     line.first(str((await request.json()).get("id", "")))
@@ -331,7 +359,7 @@ def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
     app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.post("/api/reels/{name}/listen", listen),
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.post("/api/reels/{name}/copy", copy), web.get("/api/reels/{name}/subtitles", srt), web.get("/api/reels/{name}/cover", cover), web.get("/api/reels/{name}/wave", wave), web.post("/api/reels/{name}/keep", keep), web.post("/api/reels/{name}/show", show), web.post("/api/reels/{name}/listen", listen),
                     web.get("/api/settings", settings), web.put("/api/settings", settings), web.post("/api/first", first), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app

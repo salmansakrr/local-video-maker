@@ -3,6 +3,7 @@
 const LOOK = { warm: 'brightness(1.04) sepia(.07)', bright: 'brightness(1.15)', cold: 'brightness(1.04) hue-rotate(5deg)' }, ENTER = .36, easing = x => 1 - (1 - clamp(x, 0, 1)) ** 3;
 const dark = c => { const n = parseInt((c || '#ffd84d').slice(1), 16); return .3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255) > 140 ? '#121216' : '#fff'; };
 function capParts(said, hot, style, accent = '#ffd84d') { return said.flatMap((w, n) => { const on = n === hot && style !== 'plain'; return [el('span', on ? { style: style === 'box' ? { background: accent, color: dark(accent), borderRadius: '.16em', padding: '0 .1em', margin: '0 -.1em', textShadow: 'none' } : { color: accent } } : {}, w), ' ']; }); }
+const filterOf = c => c.card ? '' : [LOOK[c.look ?? (c.picture ? 'none' : 'warm')], c.bright && `brightness(${c.bright})`, c.contrast && `contrast(${c.contrast})`, c.colour !== undefined && `saturate(${c.colour})`].filter(Boolean).join(' ');
 class Player {
   constructor(view, clock, button) {
     Object.assign(this, { view, clock, button, i: 0, pos: 0, on: false, a: 0, tracks: [], pops: [], tops: new Map() });
@@ -22,7 +23,7 @@ class Player {
   nudge(n) { const was = this.i; this.goto(now_() + n / FPS + (n > 0 ? .001 : -.001), true); if (was !== this.i && picked.kind === 'clip') { timeline(); inspect(); } }
   moment() { this.halt(true); const c = this.clip(), f = isShot(c) && fileOf(c); return { at: now_(), clip: this.i + 1, ...(f ? { file: f.split('/').slice(3).join('/'), inside: inTake(c, this.pos) } : {}) }; }
   face() {
-    const c = this.clip(); this.v.forEach((v, n) => { v.classList.toggle('on', isShot(c) && n === this.a); }); this.img.classList.toggle('on', !!c.picture); this.card.classList.toggle('on', !!c.card); this.pic.style.filter = c.card ? '' : LOOK[c.look ?? (c.picture ? 'none' : 'warm')] || '';
+    const c = this.clip(); this.v.forEach((v, n) => { v.classList.toggle('on', isShot(c) && n === this.a); }); this.img.classList.toggle('on', !!c.picture); this.card.classList.toggle('on', !!c.card); this.pic.style.filter = filterOf(c);
     if (c.picture) { const u = fileOf(c); if (this.img.getAttribute('src') !== u) this.img.src = u; }
     if (c.card) { const k = c.card; Object.assign(this.card.style, { background: k.back || '#0b0d12', color: k.text || '#fff' }); this.card.replaceChildren(...(k.lines || []).map(t => el('div', {}, t)), k.accent ? el('div', { style: { color: k.color || '#ffb000' } }, k.accent) : '', ...(k.small || []).map(t => el('small', {}, t)), k.button ? el('small', { class: 'go', style: { background: k.color || '#ffb000', color: dark(k.color || '#ffb000') } }, k.button) : '', k.note ? el('small', {}, k.note) : ''); }
   }
@@ -45,7 +46,7 @@ class Player {
   }
   /* the last picture of the clip before, for a crossing */
   before() {
-    const p = this.clip(this.i - 1), key = JSON.stringify([this.i, p.shot, p.picture, p.out, p.zoom, p.center, p.flip, p.look, p.card, fileOf(p)]); if (this.ghostKey === key) return; this.ghostKey = key; this.ghost.style.filter = p.card ? '' : LOOK[p.look ?? (p.picture ? 'none' : 'warm')] || '';
+    const p = this.clip(this.i - 1), key = JSON.stringify([this.i, p.shot, p.picture, p.out, filterOf(p), p.zoom, p.center, p.flip, p.look, p.card, fileOf(p)]); if (this.ghostKey === key) return; this.ghostKey = key; this.ghost.style.filter = filterOf(p);
     if (p.card) { const n = el('div', { class: 'card on' }, (p.card.lines || []).map(t => el('div', {}, t))); n.style.background = p.card.back || '#0b0d12'; return this.ghost.replaceChildren(n); }
     const s = this.sits(p, lengthOf(p)), move = `translate(${s.x * 100}%, ${s.y * 100}%) scale(${s.k})${p.flip ? ' scaleX(-1)' : ''}`; if (p.picture) return this.ghost.replaceChildren(el('img', { class: 'still on', src: fileOf(p), alt: '', style: { transform: move } }));
     const c = el('canvas', { class: 'still on', width: 360, height: Math.round(360 * this.view.clientHeight / Math.max(1, this.view.clientWidth)), style: { transform: move } }), g = c.getContext('2d'); this.ghost.replaceChildren(c);

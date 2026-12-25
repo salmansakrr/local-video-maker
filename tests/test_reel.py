@@ -87,7 +87,7 @@ class Everything(unittest.TestCase):
             d["pictures"] = {"sky": {"own": True, "words": "x"}, "logo": {"own": True, "words": "x"}}
             d["music"] = {"me": {"own": True, "words": "x"}}
             d["edit"] = {"clips": [{"shot": "a", "in": 0, "out": 2, "speed": 2, "flip": True, "fade_in": .2, "captions": [["one two", 0, 1.8]]},
-                                   {"picture": "sky", "seconds": 1, "enter": "dissolve"}, {"shot": "b", "in": .5, "out": 1.5, "speed": .5, "enter": "push"},
+                                   {"picture": "sky", "seconds": 1, "enter": "dissolve"}, {"shot": "b", "in": .5, "out": 1.5, "speed": .5, "enter": "push", "bright": 1.2, "contrast": .9, "colour": .5},
                                    {"card": {"lines": ["End"]}, "seconds": 1, "enter": "black"}],
                          "sounds": [], "music": [{"use": "me", "from": 0, "to": "end", "voice": True}], "caption": {"style": "one"}, "export": {"size": 720, "file": "small"},
                          "layers": [{"text": "TITLE\nTWO", "from": 0, "to": [2, .5], "back": "#112233"}, {"picture": "logo", "from": [2, 0], "to": "end", "w": .2, "x": .85, "y": .1},
@@ -107,6 +107,14 @@ class Everything(unittest.TestCase):
         twin = project.duplicate(name)
         self.assertEqual(len(project.load(twin)["edit"]["clips"]), 4)
         self.assertEqual(len(project.tries(twin, "takes", "a")), 1)
+
+    def test_light_and_colour(self):
+        grey, red = np.full((4, 4, 3), 100, np.uint8), np.zeros((4, 4, 3), np.uint8)
+        red[..., 2] = 200
+        self.assertIsNone(edit.tuning({}))
+        self.assertAlmostEqual(int(edit.tuning({"bright": 1.5})(grey)[0, 0, 0]), 150, delta=1)
+        flat = edit.tuning({"colour": .001})(red)[0, 0]
+        self.assertLess(int(flat.max()) - int(flat.min()), 3)
 
     def test_a_faster_voice_is_shorter(self):
         x = np.sin(np.arange(effects.SR * 2) / 20).astype(np.float32)

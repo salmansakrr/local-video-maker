@@ -4,7 +4,7 @@ What it follows is `edit` in reel.json:
   clips   {"shot": "1", "in": .3, "out": 3.8, "zoom": [1, 1.1], "center": [.5, .35], "captions": [["I said…", .5, 1.3]],
            "caption_y": .73, "label": "LAST CHRISTMAS", "voice": "tape", "mute": false, "look": "warm", "shake": [1.2]}
           {"card": {"lines": [...], "accent": "...", "small": [...], "button": "...", "note": "..."}, "seconds": 2.9, "snow": true}
-          more for a clip: "speed" .25 to 4, "flip" true, "volume" 1, "fade_in"/"fade_out" seconds, "enter" how it comes in: dissolve, black, white, push, zoom
+          more for a clip: "speed" .25 to 4, "flip" true, "volume" 1, "bright"/"contrast"/"colour" 1, "fade_in"/"fade_out" seconds, "enter" how it comes in: dissolve, black, white, push, zoom
           {"picture": "house", "seconds": 3, "zoom": [1, 1.1]}   a still as a clip
   layers  {"text": "NINE MONTHS LATER", "from": [2, .3], "to": [2, 2], "x": .5, "y": .2, "size": 90, "color": "#ffffff", "back": "#121216"}
           {"picture": "logo", ..., "w": .4}   {"shot": "3", "in": 1.2, ..., "w": 1}   on top of the clips; "w" is the width, 1 fills the picture
@@ -288,6 +288,7 @@ def shot_frames(c: dict, W: int, H: int):
     cap = cv2.VideoCapture(c["file"]) if "file" in c else None
     if cap:
         cap.set(cv2.CAP_PROP_POS_FRAMES, round(c["in"] * FPS))
+    tune = tuning(c)
     look, last, unit, speed, at = LOOKS.get(c.get("look", "none" if "still" in c else "warm")), None if cap else picture(c["still"]), min(W, H) / 1080, c.get("speed", 1.0), -1
     zoom = c.get("zoom") or [1.0, 1.0]
     if not isinstance(zoom, (list, tuple)):
@@ -311,9 +312,21 @@ def shot_frames(c: dict, W: int, H: int):
         m = np.float32([[W / cw, 0, -x * W / cw], [0, H / ch, -y * H / ch + jolt]])
         o = cv2.warpAffine(last, m, (W, H), flags=cv2.INTER_CUBIC if unit > .7 else cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
         o = cv2.addWeighted(o, 1.28, cv2.GaussianBlur(o, (0, 0), 1.8 * unit), -.28, 0)
-        yield o if look is None else cv2.LUT(o, look)
+        o = o if look is None else cv2.LUT(o, look)
+        yield o if tune is None else tune(o)
     if cap:
         cap.release()
+
+
+def tuning(c: dict) -> Callable[[np.ndarray], np.ndarray] | None:
+    """Brightness, contrast and strength of colour, 1 is as it is. The same sums a browser makes, so the preview is right."""
+    bright, contrast, colour = (float(c.get(k) or 1) for k in ("bright", "contrast", "colour"))
+    if bright == contrast == colour == 1:
+        return None
+    table = np.clip((np.clip(np.arange(256) / 255 * bright, 0, 1) - .5) * contrast + .5, 0, 1)
+    table, weight = (table * 255).round().astype(np.uint8), np.float32([.072, .715, .213])          # blue, green, red
+    mix = np.eye(3, dtype=np.float32) * colour + np.tile(weight * (1 - colour), (3, 1))
+    return lambda f: cv2.LUT(f, table) if colour == 1 else cv2.transform(cv2.LUT(f, table), mix)
 
 
 def picture(path: str) -> np.ndarray:
