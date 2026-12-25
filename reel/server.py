@@ -175,6 +175,16 @@ async def close(request):
     return web.json_response({"closed": True})
 
 
+async def remove(request):
+    import asyncio
+    name = request.match_info["name"]
+    if any(j["reel"] == name and j["state"] in ("waiting", "working", "stopping") for j in request.app["line"].all) or director.public(name)["state"] == "thinking":
+        raise ReelError("Work on this film is still going on. Stop it first.")
+    where = await asyncio.to_thread(project.remove, name)
+    director.forget(name)
+    return web.json_response({"moved": str(where)})
+
+
 async def claude(request):
     import asyncio
     return web.json_response(await asyncio.to_thread(director.who, "again" in request.query))
@@ -248,7 +258,7 @@ def build() -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=4 * 1024 * 1024)
     app.add_routes([web.get("/", page), web.get("/api", state), web.get("/api/engine", health), web.get("/api/computer", this_computer), web.get("/api/downloads", downloads), web.post("/api/downloads", want), web.post("/api/reels", new), web.get("/api/reels/{name}", one),
                     web.put("/api/reels/{name}", write), web.post("/api/reels/{name}/work", work), web.post("/api/stop", stop), web.post("/api/pause", pause), web.post("/api/close", close),
-                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
+                    web.get("/files/{name}/{path:.+}", file), web.get("/sounds/{sound}", tone), web.get("/api/claude", claude), web.delete("/api/reels/{name}", remove), web.get("/api/reels/{name}/talk", talk), web.post("/api/reels/{name}/talk", say),
                     web.post("/api/reels/{name}/talk/stop", hush), web.post("/api/reels/{name}/bring", bring), web.static("/web", WEB), web.static("/fonts", config.FONT.parent)])
     return app
 

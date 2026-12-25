@@ -9,3 +9,4 @@ times.json
 *.log
 __pycache__/
 *.part
+removed/

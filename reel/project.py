@@ -85,6 +85,21 @@ def change(name: str, edit) -> dict:
         return data
 
 
+def remove(name: str) -> Path:
+    """Takes a film off the shelf. Its folder is only moved, to `removed` beside the projects, so nothing is lost."""
+    import time
+    source = folder(name)
+    if not source.is_dir():
+        raise ReelError(f"There is no reel called {name}.")
+    target = config.PROJECTS.parent / "removed" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+    target.parent.mkdir(exist_ok=True)
+    try:
+        source.rename(target)
+    except OSError as exc:
+        raise ReelError("Something still has a file of this film open. Try again in a moment.") from exc
+    return target
+
+
 def names() -> list[str]:
     if not config.PROJECTS.exists():
         return []

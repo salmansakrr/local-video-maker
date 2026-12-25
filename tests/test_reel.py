@@ -174,6 +174,12 @@ class Plan(unittest.TestCase):
             with self.assertRaises(ReelError):
                 project.tries("mistakes", "takes", bad)
 
+    def test_a_removed_film_is_only_moved(self):
+        name = project.create("goodbye")
+        where = project.remove(name)
+        self.assertNotIn(name, project.names())
+        self.assertTrue((where / "reel.json").is_file())
+
     def test_a_new_try_never_replaces_an_old_one(self):
         name = project.create("tries")
         for n in (1, 2, 10):

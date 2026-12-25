@@ -89,6 +89,11 @@ def talk(name: str) -> dict:
         return _state[name]
 
 
+def forget(name: str) -> None:
+    with _lock:
+        _state.pop(name, None)
+
+
 def _keep(name: str) -> None:
     t = talk(name)
     path = _file(name)
